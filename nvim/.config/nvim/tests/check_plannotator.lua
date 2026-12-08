@@ -57,6 +57,7 @@ local ok, err = pcall(function()
       return false
     end, 80), table.concat(notices, '\n'))
     assert(body:find(case[2], 1, true) and body:find(case[3], 1, true), body)
+    if not case[4] then assert(table.concat(notices, '\n'):find('agent delivery is not confirmed', 1, true), 'Missing local-only readiness warning') end
     if case[1][1] ~= 'working' then assert(not body:find('UNSTAGED', 1, true), body) end
     local state = http('/api/live/state')
     assert(state.code == 0, state.stderr)

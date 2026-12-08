@@ -81,9 +81,10 @@ function M.open(root, revisions, feedback)
     end
     -- Native Git modes keep Plannotator's own live-thread context. Arbitrary
     -- historical ranges remain exact static inspections, never a different diff.
-    local function launch(native)
+    local function start(native, inbox)
       if native then
-        feedback('Review: use Threads to choose a connected agent and send comments' .. (revisions[1] == 'working' and '; includes untracked files' or ''))
+        feedback(inbox and 'Threads > Send delivers to your chosen connected agent; final Send Feedback returns here'
+          or 'Local review: agent delivery is not confirmed. Start Inbox and connect the agent; final feedback stays in Neovim')
       else
         feedback('History snapshot only: agent sending is unavailable for this comparison; feedback returns to Neovim')
       end
@@ -110,6 +111,16 @@ function M.open(root, revisions, feedback)
         end))
       if not ok then M.running[key] = nil; feedback('Cannot start Plannotator: ' .. tostring(process)); return end
       M.running[key] = process
+    end
+    local function launch(native)
+      if not native then start(nil); return end
+      -- Read-only readiness check: never start Inbox or register an agent here.
+      local started = pcall(vim.system, { 'pln', 'inbox', 'status', '--json' },
+        { text = true, timeout = 5000 }, vim.schedule_wrap(function(status)
+          local decoded, state = pcall(vim.json.decode, status.stdout or '')
+          start(native, status.code == 0 and decoded and type(state) == 'table' and state.running == true)
+        end))
+      if not started then start(native, false) end
     end
     local function select_mode()
       if revisions[1] == 'working' then launch({ '--diff-type', 'unstaged' })
