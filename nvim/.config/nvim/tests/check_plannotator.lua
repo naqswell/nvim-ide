@@ -1,4 +1,4 @@
--- Opt-in real native patch-review check. No browser, provider, or agent starts.
+-- Opt-in real native Git/static review check. No browser, provider, or agent starts.
 local config = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 vim.opt.runtimepath:prepend(config)
 assert(vim.fn.executable('pln') == 1, 'Install Tessera Review first')
@@ -78,6 +78,27 @@ local ok, err = pcall(function()
   assert(vim.wait(15000, function() local r = http('/api/diff'); return r.code == 0 and r.stdout:find('UNTRACKED', 1, true) end, 80))
   assert(http('/api/exit', true).code == 0)
   assert(vim.wait(10000, function() return next(review.running) == nil end, 20))
+  -- Linked worktrees have a .git file instead of a .git directory.
+  local original = root
+  local linked = root .. ' linked'
+  git('worktree', 'add', '-qb', 'task/linked', linked, 'HEAD')
+  root = linked
+  local index_path = git('rev-parse', '--git-path', 'index')
+  local linked_index = vim.fn.readfile(index_path, 'b')
+  vim.fn.writefile({ 'LINKED' }, root .. '/file.txt')
+  local listener = vim.uv.new_tcp(); assert(listener:bind('127.0.0.1', 0))
+  local linked_port = listener:getsockname().port; listener:close(); vim.wait(10)
+  vim.env.PLANNOTATOR_PORT = tostring(linked_port); origin = 'http://127.0.0.1:' .. linked_port
+  review.open(root, { 'working' }, feedback)
+  assert(vim.wait(15000, function() local r = http('/api/diff'); return r.code == 0 and r.stdout:find('LINKED', 1, true) end, 80))
+  local linked_state = vim.json.decode(http('/api/live/state').stdout)
+  assert(linked_state.review.key == 'branch:task/linked', 'Wrong linked-worktree context')
+  assert(http('/api/exit', true).code == 0)
+  assert(vim.wait(10000, function() return next(review.running) == nil end, 20))
+  assert(vim.deep_equal(linked_index, vim.fn.readfile(index_path, 'b')), 'Linked index changed')
+  assert(git('rev-parse', 'HEAD') == head and vim.fn.readfile(root .. '/file.txt')[1] == 'LINKED')
+  root = original
+  git('worktree', 'remove', '--force', linked)
   assert(review.result and vim.api.nvim_buf_is_valid(review.result))
   vim.env.TESSERA_NVIM_REVIEW = 'none'
   assert(not review.available(root, { 'working' }, feedback))
@@ -85,4 +106,4 @@ end)
 if origin then pcall(http, '/api/exit', true) end
 if not ok then error(err) end
 vim.fn.delete(root, 'rf')
-print('PASS: native Plannotator native working/staged/HEAD comparisons, exact static history, untracked-only review, repeated clicks, result and Git preservation')
+print('PASS: native Plannotator working/staged/HEAD comparisons, exact static history, untracked-only and linked-worktree review, repeated clicks, result and Git preservation')

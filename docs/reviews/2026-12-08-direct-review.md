@@ -30,3 +30,7 @@ Native Git review follows current native state and settings, rather than the old
 - Independent/composed archive installation and eight Python installation/Rex checks pass. Rust formatting, clippy and tests passed; provider/browser tests stay opt-in outside CI and installation.
 
 The direct live test uses isolated native Inbox-owned fixture sessions and existing subscription login. It is not proof that a user's arbitrary already-open Codex/OpenCode session is connected. No global integration, ACL, service or provider credential change is made by this work. Harness/Inbox restart recovery, lost-response retry, multiple ambiguous sessions and live/final approval interactions remain unverified.
+
+## Linked-worktree follow-up
+
+The real native test also creates a disposable git worktree with a .git file, opens its working diff, asserts the branch:task/linked live key and correct content, and verifies unchanged linked index/HEAD/task file. It closes the server before removing only that fixture worktree. This checks native launch from a linked worktree; it does not extend the separate provider tests to simultaneous worktree recipient isolation. The complete native capture check passed again.
