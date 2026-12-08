@@ -194,16 +194,15 @@ Use `:cd /path/to/repository` to select a project when starting from a file outs
 
 ## Browser review: Plannotator
 
-Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the separately installed Tessera Review (`pln`). Desktop shows Plannotator; phone controls use Review and Agent review to retain space for large targets and navigation.
+Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop/phone action is **Review**; the secondary **Inbox** entry opens history.
 
-Use **Compare branches** to choose the base and target, then press the browser button. The same button follows working, staged and history comparisons too. No main/master/develop name is assumed. From the editor it shows tracked unstaged changes, as before. Save files first; untracked files are excluded and never added to the index. Empty comparisons hide the button.
+Save files, choose the intended working/staged/branch/history comparison, then press **Review**. Working opens native unstaged changes including untracked files. Staged, base-to-HEAD and the last HEAD commit also use native Git-backed modes. No branch name is assumed, and capture does not change Git state. Repeated clicks on an active comparison are refused. Close it before opening another capture; survival after editor closure is not certified.
 
+To send comments, use the native diff's **Threads** tab: choose the exact connected agent with `@` on first send and press **Send / Send all**. The native Inbox and chosen agent integration must already be running. A normal terminal works; `!nvim` is not an agent binding. No custom browser interface or dispatcher is installed. See the root README and Tessera Review's manual-feedback guide for setup and evidence limits.
 
-Plannotator receives a static unified patch of the exact selected comparison. It uses native browser settings; configure Tessera Review's Rex handler to open on the viewing client. Repeated clicks on an active comparison do not create duplicate reviews. Close the review before recapturing changed files. Standalone approval, comments and close return to this editor, with output available through `:BrowserReviewResult`; no agent is inferred or launched. This child review is not certified to survive editor closure.
+Arbitrary historical ranges not ending at HEAD retain the exact static patch and explicitly report that agent sending is unavailable. Their final feedback returns to `:BrowserReviewResult`. Final CLI decisions from Git-backed reviews return there too; only native live sending establishes comment delivery to the selected recipient. Do not infer approval notification from comment delivery. `:ReviewInbox [THREAD_ID]` remains available for native history.
 
-For a new manually written review, choose More → General → Agent review, then native Reviews → On this computer → the intended changes. Add comments, press Send to an agent, verify the exact To session and comment count, and press Start review. This uses Plannotator's person-authored local-review workflow. It does not require the agent to publish first, but the recipient must have a connected native integration.
-
-For an existing agent-published review, use `:ReviewInbox` (or `:ReviewInbox THREAD_ID`) to open the native Inbox and the review published by that assigned agent's official integration. An independent editor snapshot does not inherit an agent recipient merely by sharing a worktree. Publishing new editor-selected comparisons with a validated agent binding remains unfinished. See the root installation guide for module selection, configuration, and removal.
+Native browser settings apply. Use Tessera Review's optional Rex handler to open on the viewing client. See the root installation guide for independent/combined setup, configuration and removal.
 
 ## Images, PDF, and Markdown
 

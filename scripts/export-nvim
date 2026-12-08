@@ -12,7 +12,8 @@ if target.exists():
     sys.exit(f"Already exists: {target}")
 
 # Export only config, documentation and checks. No dotfiles runtime or accounts.
-files = [repo / 'Brewfile.nvim', repo / 'scripts/setup-nvim', Path(__file__).resolve()]
+files = [repo / 'Brewfile.nvim', repo / 'scripts/setup-nvim', repo / 'scripts/install.sh', Path(__file__).resolve()]
+files.append(repo / 'docs/install-together.md')
 for name in ('AGENTS.md', 'LICENSE', 'CONTRIBUTING.md', 'SECURITY.md'):
     if (repo / name).is_file():
         files.append(repo / name)

@@ -9,8 +9,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install independent editor
-        run: bash scripts/setup-nvim --browser-review none
-      - name: Check portable archive and provider selection
+        run: sh scripts/install.sh --browser-review none
+      - name: Check out the reviewed integration partner
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: naqswell/tessera-review
+          ref: f3623701c9217f5843136d5d80ef5ad770919430
+          path: .tessera-integration/review
+          persist-credentials: false
+      - name: Check portable archive and independent/composed installation
+        env:
+          TESSERA_REVIEW_CHECKOUT: ${{ github.workspace }}/.tessera-integration/review
         run: python3 nvim/.config/nvim/tests/check_portable.py
       - name: Check editor and browser controls
         working-directory: nvim/.config/nvim

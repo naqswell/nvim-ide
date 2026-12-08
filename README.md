@@ -34,7 +34,7 @@ Rex and AI accounts are optional integrations. Nerd Fonts are not required.
 ```sh
 git clone https://github.com/naqswell/tessera-nvim.git "$HOME/tessera-nvim"
 cd "$HOME/tessera-nvim"
-bash scripts/setup-nvim
+sh scripts/install.sh
 ```
 
 When the installer reports success, restart Neovim and open a project:
@@ -89,49 +89,49 @@ For Rex shortcuts, add: "Include Rex integration." For browser review, select Pl
 
 Recommended composition: Changes / Diffview inside Neovim, Plannotator in the browser for annotations and native agent feedback.
 
-The editor works on its own. To add browser review, install the review module first, load its PATH in the current zsh, then select it in the editor:
+The editor works on its own. For a combined installation, clone both modules and call the editor's installer with the selected local Review checkout:
 
 ```sh
 git clone https://github.com/naqswell/tessera-review.git "$HOME/tessera-review"
-sh "$HOME/tessera-review/scripts/install.sh"
-source "${ZDOTDIR:-$HOME}/.zshenv"
-cd "$HOME/tessera-nvim"
-bash scripts/setup-nvim --browser-review plannotator
+# Reuse the tessera-nvim checkout installed above:
+sh "$HOME/tessera-nvim/scripts/install.sh" --with-review "$HOME/tessera-review"
 ```
 
-Keep both checkouts in place. If Tessera Review is already installed, reuse its checkout and verify `pln --help` instead of cloning it again. For Rex, explicitly run its installer with --with-rex to select browser routing, and the editor installer with --with-rex to select editor shortcuts. These are separate opt-ins.
+Add --with-rex to this same command to configure both the review browser handler and editor shortcuts. A parent-shell PATH reload is not needed for setup itself. Open a new zsh afterward before using the installed commands. See [installing together or separately](docs/install-together.md) for the full recipes and ownership boundaries. If Review is already installed on PATH, --browser-review plannotator enables it without rerunning its installer.
 
 To disable browser review while retaining the editor:
 
 ```sh
-bash scripts/setup-nvim --browser-review none
+sh scripts/install.sh --browser-review none
 ```
 
-Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer never clones another repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
+Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
 
-On phones, Plannotator's selected-comparison action is labeled **Review** and the Inbox action **Agent review**. The existing three-row controls keep their touch area; desktop retains the full provider name.
+The primary browser action is **Review** on desktop and phone. **Inbox** is secondary history/navigation. Existing three-row phone controls retain their large hit areas.
 
-Select **Compare branches** in Neovim, choose the comparison, then press the selected provider's button. Plannotator receives an exact static patch of the current editor comparison, so it never assumes main/master/develop. This action includes tracked changes only and preserves the real Git index, HEAD and worktree. Save buffers first.
+Choose a comparison in Neovim, then press **Review**. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
 
-Provider selection is stored outside the checkout in `$XDG_CONFIG_HOME/tessera/nvim-review` (default `~/.config/tessera/nvim-review`). Its content is one word: none or plannotator. `TESSERA_NVIM_REVIEW` overrides it for a launch. A missing or invalid setting leaves browser review disabled. If an older installation saved difit, rerun setup with --browser-review plannotator or none; the changed settings file is backed up. Failed startup checks leave the saved choice intact.
+In the diff, add comments, open **Threads**, choose the exact connected agent with `@` on the first send, and press **Send / Send all**. Native Plannotator retains the recipient in that review thread. Its Inbox and selected official agent integration must already be connected; installation or launching Neovim with `!` does not establish a recipient. See [manual feedback](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md). Tessera does not modify the Plannotator interface or inject a custom send panel.
 
-For manually written comments with an agent picker, use **More → General → Agent review** (desktop: Git menu). In native Inbox choose Reviews → On this computer, open the intended changes, add line comments, press Send to an agent, verify To and Your review: N comments, then Start review. The agent must be connected through the selected official integration. Enable native Settings → Capabilities → Code review if Reviews is hidden. Neovim may run in a normal terminal; !nvim is not needed. See [Tessera's manual-feedback guide](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md) for the exact evidence and limits.
+An arbitrary historical range whose target is not HEAD opens as an exact static snapshot. Neovim explicitly reports that agent sending is unavailable for that comparison; it never substitutes another range. Its ordinary final feedback returns to `:BrowserReviewResult`. Native Git-review final CLI decisions also return there; live comments sent through Threads use the native recipient. A bare Approve must not be assumed to notify that recipient.
 
-**Feedback ownership:** the editor's standalone patch review returns feedback to Neovim (`:BrowserReviewResult`), not an automatically selected agent. `:ReviewInbox` opens the native Inbox; `:ReviewInbox THREAD_ID` opens a known discussion. Comments in an agent-published native review use that agent's supported integration. Publishing a new editor-selected diff into an agent-owned review is not implemented; choosing an existing thread alone does not establish the author of a new review. Never choose a session by terminal recency.
+Provider selection is stored outside the checkout in `$XDG_CONFIG_HOME/tessera/nvim-review` (default `~/.config/tessera/nvim-review`). Its content is none or plannotator. `TESSERA_NVIM_REVIEW` overrides it. A missing or invalid setting disables browser review. An older difit setting requires an explicit replacement; setup backs up the setting and preserves it on failed startup checks.
 
-Rex browser opening for Plannotator uses Tessera Review's opt-in Rex browser setup. The editor's `--with-rex` flag installs editor shortcuts only. A normal patch review is a foreground child of this Neovim process; editor-exit recovery is not guaranteed. Repeated clicks while the same comparison is open are refused; close it before capturing updated content. Native Inbox has its own lifecycle.
+`:ReviewInbox` opens native history; `:ReviewInbox THREAD_ID` opens a known discussion. Never choose an agent by terminal recency. Working review includes native untracked files; other supported modes preserve their selected endpoints. Native Git modes have their own diff refresh/settings behavior rather than an immutable editor patch.
+
+Rex browser opening for Plannotator uses Tessera Review's opt-in Rex browser setup. Without --with-review, the editor's --with-rex flag installs editor shortcuts only; the explicit combined command configures both modules. A review is a foreground child of this Neovim process; editor-exit recovery is not guaranteed. Repeated clicks while the same comparison is open are refused; close it before capturing updated content. Native Inbox has its own lifecycle.
 
 ### Rex
 
 Install Rex and its CLI separately, then run:
 
 ```sh
-bash scripts/setup-nvim --with-rex
+sh scripts/install.sh --with-rex
 ```
 
 This adds macOS key forwarding for Neovim, backs up a conflicting Rex configuration, and runs `rex config reload`.
 
-When Neovim runs inside Rex, browser links use `rex open` to reach the device that owns the terminal pane. Enable Remote Control on that device. The routing does not depend on the selected Desktop / Mobile layout.
+With Review's Rex browser handler selected, Plannotator uses `rex open` to reach the device that owns the terminal pane. Enable Remote Control on that device. The routing does not depend on the selected Desktop / Mobile layout.
 
 Plannotator respects its native browser settings. In a plain SSH session, use its documented forwarding/publication mechanism.
 
@@ -148,10 +148,12 @@ Reports require your own Codex or Claude data. Installing this configuration doe
 ```sh
 cd "$HOME/tessera-nvim"
 git pull --ff-only
-bash scripts/setup-nvim
+sh scripts/install.sh
 ```
 
 If --ff-only refuses an older checkout after a history replacement, preserve that checkout and any local changes, clone into a new persistent directory, and rerun setup there. Do not delete the old checkout until the new installation passes.
+
+The legacy bash scripts/setup-nvim entry point remains supported.
 
 The saved browser provider is preserved; use `--browser-review` to change it. Use `--with-rex` again if you installed the Rex configuration. Preserve local edits before updating.
 
@@ -181,9 +183,9 @@ To share the setup without a Git checkout:
 python3 scripts/export-nvim "$HOME/tessera-nvim.tar.gz"
 ```
 
-Extract the archive, enter `tessera-nvim`, and run `bash scripts/setup-nvim`. The same prerequisites apply. Keep the extracted directory in place because Stow links to it.
+Extract the archive, enter `tessera-nvim`, and run `sh scripts/install.sh`. The same prerequisites apply. Keep the extracted directory in place because Stow links to it.
 
-The archive contains the configuration, dependency manifest, installer, documentation, checks, and optional Rex settings. It does not include installed dependency binaries or downloaded plugins.
+The archive contains the shared installation guide, configuration, dependency manifest, installer, documentation, checks, and optional Rex settings. It does not include installed dependency binaries or downloaded plugins.
 
 ## Troubleshooting
 

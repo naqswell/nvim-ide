@@ -14,7 +14,7 @@ local function commit(text)
   vim.fn.writefile({ text }, root .. '/file.txt'); git('add', 'file.txt')
   git('-c', 'user.name=Check', '-c', 'user.email=check@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', text)
 end
-git('init', '-qb', 'develop'); commit('BASE'); local base = git('rev-parse', 'HEAD')
+git('init', '-qb', 'develop'); commit('ROOT'); commit('BASE'); local base = git('rev-parse', 'HEAD')
 git('checkout', '-qb', 'task/review'); commit('COMMITTED'); local head = git('rev-parse', 'HEAD')
 vim.fn.writefile({ 'STAGED' }, root .. '/file.txt'); git('add', 'file.txt')
 vim.fn.writefile({ 'UNSTAGED' }, root .. '/file.txt')
@@ -42,6 +42,7 @@ local ok, err = pcall(function()
     { { 'staged' }, 'COMMITTED', 'STAGED' },
     { { head, base }, 'BASE', 'COMMITTED' },
     { { head }, 'BASE', 'COMMITTED' },
+    { { base }, 'ROOT', 'BASE', true },
   }) do
     local tcp = vim.uv.new_tcp(); assert(tcp:bind('127.0.0.1', 0))
     local port = tcp:getsockname().port; tcp:close(); vim.wait(10)
@@ -57,12 +58,26 @@ local ok, err = pcall(function()
     end, 80), table.concat(notices, '\n'))
     assert(body:find(case[2], 1, true) and body:find(case[3], 1, true), body)
     if case[1][1] ~= 'working' then assert(not body:find('UNSTAGED', 1, true), body) end
+    local state = http('/api/live/state')
+    assert(state.code == 0, state.stderr)
+    local live = vim.json.decode(state.stdout)
+    assert((live.review ~= vim.NIL) == not case[4], 'Native context versus static history mismatch: ' .. state.stdout)
     assert(http('/api/exit', true).code == 0)
     assert(vim.wait(10000, function() return next(review.running) == nil end, 20))
     assert(vim.deep_equal(index, vim.fn.readfile(root .. '/.git/index', 'b')), 'Index changed')
     assert(git('rev-parse', 'HEAD') == head, 'HEAD changed')
     assert(vim.fn.readfile(root .. '/file.txt')[1] == 'UNSTAGED', 'Worktree changed')
   end
+  git('reset', '--hard', head)
+  vim.fn.writefile({ 'UNTRACKED' }, root .. '/new.txt')
+  assert(vim.wait(10000, function() return review.available(root, { 'working' }, feedback) end, 50), 'Untracked-only review unavailable')
+  local tcp = vim.uv.new_tcp(); assert(tcp:bind('127.0.0.1', 0))
+  local port = tcp:getsockname().port; tcp:close(); vim.wait(10)
+  vim.env.PLANNOTATOR_PORT = tostring(port); origin = 'http://127.0.0.1:' .. port
+  review.open(root, { 'working' }, feedback)
+  assert(vim.wait(15000, function() local r = http('/api/diff'); return r.code == 0 and r.stdout:find('UNTRACKED', 1, true) end, 80))
+  assert(http('/api/exit', true).code == 0)
+  assert(vim.wait(10000, function() return next(review.running) == nil end, 20))
   assert(review.result and vim.api.nvim_buf_is_valid(review.result))
   vim.env.TESSERA_NVIM_REVIEW = 'none'
   assert(not review.available(root, { 'working' }, feedback))
@@ -70,4 +85,4 @@ end)
 if origin then pcall(http, '/api/exit', true) end
 if not ok then error(err) end
 vim.fn.delete(root, 'rf')
-print('PASS: native Plannotator selected working/staged/branch/history snapshots, repeated clicks, result and Git preservation')
+print('PASS: native Plannotator native working/staged/HEAD comparisons, exact static history, untracked-only review, repeated clicks, result and Git preservation')

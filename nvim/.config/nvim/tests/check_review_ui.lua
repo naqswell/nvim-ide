@@ -32,7 +32,7 @@ local ok, err = pcall(function()
   lua('AgentUI.open_file(...,true);AgentUI.diff()', root .. '/file.txt')
   wait("local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_layout.b:is_file_open()")
   wait('return AgentUI.browser_review_available()')
-  assert(lua('return AgentUI.browser_review_label()') == 'Plannotator')
+  assert(lua('return AgentUI.browser_review_label()') == 'Review')
   lua('AgentUI.browser_review()')
   assert(lua('return review_call[2][1]') == 'working')
   lua([[local root,base,head=...; AgentUI.restore_review({root=root,mode='compare',revision=base..'..'..head,files={}})]], root, base, head)
@@ -70,7 +70,7 @@ local ok, err = pcall(function()
     wait('return AgentLayout.popup~=nil')
     assert(lua([[local found=false;local branch=false;for _,e in ipairs(AgentLayout.popup.entries) do
       if e.action==AgentUI.compare_branches then branch=true end
-      if e.action==AgentUI.review_inbox then assert(e.label=='Agent review');found=true end
+      if e.action==AgentUI.review_inbox then assert(e.label=='Inbox');found=true end
     end;return found and branch]]), 'Missing compact agent or branch action')
     lua('AgentLayout.dismiss(false)')
   end
@@ -81,4 +81,4 @@ pcall(rpc, 'nvim_command', 'qa!')
 vim.fn.jobwait({ child }, 3000)
 vim.fn.delete(root, 'rf')
 assert(ok, err)
-print('PASS: Plannotator desktop label; 24/32/40-column Review targets, border clicks, branch state and compact Agent review action; disabled provider hides action')
+print('PASS: Plannotator desktop label; 24/32/40-column Review targets, border clicks, branch state and secondary Inbox action; disabled provider hides action')

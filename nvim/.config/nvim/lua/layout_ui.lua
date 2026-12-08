@@ -9,7 +9,7 @@ local icons = {
   Files = '▤', File = '▤', Find = '⌕', ['Find file'] = '⌕', ['Find files'] = '⌕',
   Search = '⌕', ['Search project'] = '⌕', Changes = '⑂', ['Staged changes'] = '⑂',
   Branch = '⑂', ['Compare branches'] = '⑂', Git = '⑂', Staged = '⑂', ['File history'] = '↶', ['Edit file'] = '✎',
-  Review = '↗', ['Agent review'] = '↗', Plannotator = '↗', ['Plannotator in browser'] = '↗',
+  Review = '↗', ['Inbox'] = '↗', Plannotator = '↗', ['Plannotator in browser'] = '↗',
   Terminal = '>_', Term = '>_', More = '⋯', Save = '↓', ['Save as'] = '↓',
   Editor = '‹', Code = '‹', Back = '‹', Up = '↑', ['Parent folder'] = '↑',
   Path = '⧉', ['Copy full path'] = '⧉', ['Copy relative path'] = '⧉', Copy = '⧉',
@@ -487,7 +487,7 @@ function M.menu(section)
     add('Changes', ui.diff)
     add('Compare branches', ui.compare_branches)
     if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
-    if require('browser_review').provider() == 'plannotator' then add('Agent review', ui.review_inbox) end
+    if require('browser_review').provider() == 'plannotator' then add('Inbox', ui.review_inbox) end
     add('Find file', ui.find)
     add('Files', ui.files)
     add('Search project', ui.search)

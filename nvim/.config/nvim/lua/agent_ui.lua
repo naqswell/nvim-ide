@@ -1268,7 +1268,7 @@ function M.build_menu()
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()') end
-  if require('browser_review').provider() == 'plannotator' then add('Git', 'Review with agent (Inbox)', 'AgentUI.review_inbox()') end
+  if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then
     for _, key in ipairs({ 'prev', 'next', 'edit_file', 'layout', 'back' }) do add('Review', labels[key], 'AgentUI.' .. key .. '()') end
     add('Review', 'Inline diff', 'AgentUI.inline_diff()')

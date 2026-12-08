@@ -15,7 +15,7 @@ function M.provider()
   return 'none' -- An invalid setting must not silently select a different provider.
 end
 
-function M.label() return 'Plannotator' end
+function M.label() return 'Review' end
 
 function M.available(root, revisions, onchange)
   if M.provider() ~= 'plannotator' or vim.fn.executable('pln') ~= 1 then return false end
@@ -34,9 +34,19 @@ function M.available(root, revisions, onchange)
     cmd[#cmd + 1] = '--'
     local ok = pcall(vim.system, cmd, { text = true, timeout = 5000 }, vim.schedule_wrap(function(result)
       if M.checks[id] ~= entry then return end
-      local previous = entry.changed
-      entry.changed, entry.time, entry.pending = result.code == 1, vim.uv.now(), false
-      if previous ~= entry.changed and entry.onchange then entry.onchange() end
+      local function finish(changed)
+        if M.checks[id] ~= entry then return end
+        local previous = entry.changed
+        entry.changed, entry.time, entry.pending = changed, vim.uv.now(), false
+        if previous ~= changed and entry.onchange then entry.onchange() end
+      end
+      if result.code == 0 and revisions[1] == 'working' then
+        local started = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
+          { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
+            finish(files.code == 0 and files.stdout ~= '')
+          end))
+        if not started then finish(false) end
+      else finish(result.code == 1) end
     end))
     if not ok then entry.pending, entry.changed, entry.time = false, false, vim.uv.now() end
   end
@@ -69,27 +79,61 @@ function M.open(root, revisions, feedback)
     if capture.code ~= 0 then
       M.running[key] = nil; feedback('Cannot capture comparison: ' .. vim.trim(capture.stderr or '')); return
     end
-    if capture.stdout == '' then M.running[key] = nil; feedback('No changes to show in Plannotator'); return end
-    feedback('Plannotator view only: feedback returns to Neovim; no agent is assigned')
-    local comparison = table.concat(revisions, ' vs ')
-    local ok, process = pcall(vim.system, { 'pln', 'review', '--patch-file', '-', '--title',
-      vim.fn.fnamemodify(root, ':t') .. ' · ' .. comparison },
-      { cwd = root, text = true, stdin = capture.stdout }, vim.schedule_wrap(function(result)
-        M.running[key] = nil
-        local text = (result.stdout or '') .. (result.stderr or '')
-        if not M.result or not vim.api.nvim_buf_is_valid(M.result) then
-          M.result = vim.api.nvim_create_buf(false, true)
-          vim.bo[M.result].bufhidden = 'hide'
-          vim.bo[M.result].buftype = 'nofile'
-          vim.api.nvim_buf_set_name(M.result, 'tessera-review-result')
-        end
-        vim.bo[M.result].modifiable = true
-        vim.api.nvim_buf_set_lines(M.result, 0, -1, false, vim.split(text, '\n', { plain = true }))
-        vim.bo[M.result].modifiable = false
-        feedback(('Plannotator exited %d; :BrowserReviewResult shows its output'):format(result.code))
-      end))
-    if not ok then M.running[key] = nil; feedback('Cannot start Plannotator: ' .. tostring(process)); return end
-    M.running[key] = process
+    -- Native Git modes keep Plannotator's own live-thread context. Arbitrary
+    -- historical ranges remain exact static inspections, never a different diff.
+    local function launch(native)
+      if native then
+        feedback('Review: use Threads to choose a connected agent and send comments' .. (revisions[1] == 'working' and '; includes untracked files' or ''))
+      else
+        feedback('History snapshot only: agent sending is unavailable for this comparison; feedback returns to Neovim')
+      end
+      local comparison = table.concat(revisions, ' vs ')
+      local command = { 'pln', 'review', '--title', vim.fn.fnamemodify(root, ':t') .. ' · ' .. comparison }
+      if native then
+        vim.list_extend(command, { '--git', '--no-git-remote-check' })
+        vim.list_extend(command, native)
+      else vim.list_extend(command, { '--patch-file', '-' }) end
+      local ok, process = pcall(vim.system, command,
+        { cwd = root, text = true, stdin = not native and capture.stdout or nil }, vim.schedule_wrap(function(result)
+          M.running[key] = nil
+          local text = (result.stdout or '') .. (result.stderr or '')
+          if not M.result or not vim.api.nvim_buf_is_valid(M.result) then
+            M.result = vim.api.nvim_create_buf(false, true)
+            vim.bo[M.result].bufhidden = 'hide'
+            vim.bo[M.result].buftype = 'nofile'
+            vim.api.nvim_buf_set_name(M.result, 'tessera-review-result')
+          end
+          vim.bo[M.result].modifiable = true
+          vim.api.nvim_buf_set_lines(M.result, 0, -1, false, vim.split(text, '\n', { plain = true }))
+          vim.bo[M.result].modifiable = false
+          feedback(('Plannotator exited %d; :BrowserReviewResult shows its output'):format(result.code))
+        end))
+      if not ok then M.running[key] = nil; feedback('Cannot start Plannotator: ' .. tostring(process)); return end
+      M.running[key] = process
+    end
+    local function select_mode()
+      if revisions[1] == 'working' then launch({ '--diff-type', 'unstaged' })
+      elseif revisions[1] == 'staged' then launch({ '--diff-type', 'staged' })
+      else
+        local started, err = pcall(vim.system, { 'git', '-C', root, 'rev-parse', '--revs-only', '--end-of-options', 'HEAD', revisions[1] .. '^{commit}' },
+          { text = true, timeout = 5000 }, vim.schedule_wrap(function(resolved)
+            local refs = vim.split(vim.trim(resolved.stdout or ''), '\n', { plain = true })
+            if resolved.code == 0 and #refs == 2 and refs[1] == refs[2] then
+              launch(revisions[2] and { '--diff-type', 'branch', '--base', revisions[2] } or { '--diff-type', 'last-commit' })
+            else launch(nil) end
+          end))
+        if not started then M.running[key] = nil; feedback('Cannot resolve comparison: ' .. tostring(err)) end
+      end
+    end
+    if capture.stdout ~= '' then select_mode()
+    elseif revisions[1] == 'working' then
+      local started, err = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
+        { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
+          if files.code == 0 and files.stdout ~= '' then select_mode()
+          else M.running[key] = nil; feedback('No changes to show in Plannotator') end
+        end))
+      if not started then M.running[key] = nil; feedback('Cannot list changes: ' .. tostring(err)) end
+    else M.running[key] = nil; feedback('No changes to show in Plannotator') end
   end))
   if not capturing then M.running[key] = nil; feedback('Cannot capture comparison: ' .. tostring(capture_error)) end
 end

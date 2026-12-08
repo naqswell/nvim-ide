@@ -3,12 +3,19 @@ set -euo pipefail
 
 with_rex=false
 browser_review=''
+review_checkout=''
 usage() {
-  echo 'Usage: bash scripts/setup-nvim [--with-rex] [--browser-review none|plannotator]'
+  echo 'Usage: sh scripts/install.sh [--with-rex] [--browser-review none|plannotator] [--with-review PATH]'
+  echo '--with-review PATH installs that local Tessera Review checkout and selects Plannotator.'
+  echo '--with-rex configures editor shortcuts; with --with-review it also configures review browser routing.'
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --with-rex) with_rex=true; shift ;;
+    --with-review)
+      [ "$#" -ge 2 ] || { usage >&2; exit 1; }
+      review_checkout=$2; shift 2
+      [ -n "$review_checkout" ] || { usage >&2; exit 1; } ;;
     --browser-review)
       [ "$#" -ge 2 ] || { usage >&2; exit 1; }
       browser_review=$2; shift 2
@@ -17,6 +24,14 @@ while [ "$#" -gt 0 ]; do
     *) usage >&2; exit 1 ;;
   esac
 done
+if [ -n "$review_checkout" ]; then
+  [ "$browser_review" != none ] || { echo '--with-review conflicts with --browser-review none' >&2; exit 1; }
+  review_checkout="$(cd -- "$review_checkout" && pwd -P)"
+  [ -f "$review_checkout/scripts/install.sh" ] && [ -f "$review_checkout/bin/pln" ] || {
+    echo '--with-review must name an existing Tessera Review checkout' >&2; exit 1;
+  }
+  browser_review=plannotator
+fi
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
 review_config="$config_dir/tessera/nvim-review"
 if [ -z "$browser_review" ]; then
@@ -30,11 +45,7 @@ fi
 if { [ -e "$config_dir/tessera" ] && [ ! -d "$config_dir/tessera" ]; } || { [ -e "$review_config" ] && [ ! -f "$review_config" ]; }; then
   echo 'Review settings path has an incompatible type; nothing overwritten.' >&2; exit 1
 fi
-if [ "$browser_review" = plannotator ]; then
-  command -v pln >/dev/null 2>&1 || {
-    echo 'Install Tessera Review first: https://github.com/naqswell/tessera-review#installation' >&2; exit 1;
-  }
-fi
+
 [ "$(uname -s)" = Darwin ] || { echo 'This installer requires macOS' >&2; exit 1; }
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -48,6 +59,21 @@ eval "$(brew shellenv)"
 xcrun --find clang >/dev/null 2>&1 || { echo 'Install Command Line Tools first: xcode-select --install' >&2; exit 1; }
 if $with_rex; then
   command -v rex >/dev/null 2>&1 || { echo 'Install Rex and its CLI before using --with-rex' >&2; exit 1; }
+fi
+
+if [ -n "$review_checkout" ]; then
+  if $with_rex; then
+    sh "$review_checkout/scripts/install.sh" --with-rex
+  else
+    sh "$review_checkout/scripts/install.sh"
+  fi
+  # The child installer cannot export PATH into this process. Do not source user shell files.
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+if [ "$browser_review" = plannotator ]; then
+  command -v pln >/dev/null 2>&1 || {
+    echo 'Install Tessera Review first, or use --with-review PATH: https://github.com/naqswell/tessera-review#installation' >&2; exit 1;
+  }
 fi
 
 (
