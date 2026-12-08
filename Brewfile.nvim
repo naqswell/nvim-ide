@@ -1,0 +1,8 @@
+brew "neovim"
+brew "ripgrep"
+brew "stow"
+brew "imagemagick"
+brew "ghostscript"
+brew "poppler"
+brew "tree-sitter-cli"
+brew "node"

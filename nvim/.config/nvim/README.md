@@ -1,0 +1,297 @@
+# User guide
+
+For prerequisites, installation, dependencies, updates, and restoring backups, see the [project README](../../../README.md).
+Launch a project with `nvim /path/to/project`.
+
+## Desktop layout
+
+The left activity bar contains Files, Search, Changes, browser review, Terminal, Usage, and More.
+Explorer sits beside it, file tabs sit above the editor, and the terminal docks below the editor.
+Drag panel borders to resize them.
+
+[Bufferline](https://github.com/akinsho/bufferline.nvim) provides file tabs. The editor uses the terminal's background, text, and 16 ANSI colors.
+Selection and buttons use inverse colors and text styles. Changing the terminal palette also changes the running editor.
+
+## Files, search, and editing
+
+| Action | Behavior |
+| --- | --- |
+| Click a folder | Expand or collapse it |
+| Click a file in Explorer | Open a temporary preview marked `◦` in its tab |
+| Double-click a file or its tab | Pin the preview so another selection does not replace it |
+| Edit or save a preview | Pin it |
+| Click editor text | Place the cursor and enter Insert mode |
+| Drag over text | Select it |
+| Click a file tab | Switch to that file |
+| Click a tab's `×` | Close the file, with a prompt for unsaved changes |
+| Right-click a file or folder | Open its context menu |
+| Right-click editor text or a tab | Open the relevant actions |
+
+The selected Explorer row stays highlighted when focus moves to the editor.
+Explorer ignores horizontal mouse/trackpad scrolling. Vertical scrolling remains enabled.
+
+The Explorer header has Find, New file, and Refresh controls. Its context menu includes New file, New folder, Rename, Copy, Cut, Paste, Delete, and Refresh, using Neo-tree's file operations.
+
+Find searches file names; Search searches file contents. Both include hidden files, exclude `.git`, and respect `.gitignore`.
+Desktop Find supports previewing a selection, opening it with Enter, and pinning it with a double click.
+On a phone, tapping a result opens it directly.
+
+Find and Search share an upper-right framed Close / × control for the whole picker, including its input, results, and preview.
+Other popups also have framed close buttons. Clicking outside dismisses them.
+On mobile, the first outside tap only dismisses the popup; desktop clicks can continue to the panel underneath.
+Dismissing a file dialog cancels the operation.
+
+Unmodified buffers reload after changes on disk. Modified buffers retain conflict checks when an external tool edits the same file.
+
+## Phone and small-window layout
+
+Auto selects Mobile when the terminal is narrower than 100 columns or shorter than 22 rows.
+It returns to Desktop at 112 columns or more and 26 rows or more.
+The different thresholds prevent repeated switching near the boundary. An open search or dialog delays the return to Desktop until it closes.
+
+The layout uses terminal dimensions, so it adapts to different phones, rotation, zoom, and keyboard-driven resizing.
+It does not identify a phone model. A short desktop terminal can also trigger Mobile.
+
+In Mobile, one main panel takes the full width:
+
+- Files opens a tree with large three-row file cards. Tapping a file returns to the editor.
+- Search opens without a side-by-side preview.
+- Terminal uses the same main area and keeps its shell process when you switch away.
+- Git reviews use a single diff buffer with file names.
+
+Closing the current file opened from Files returns to that directory, selection, and scroll position.
+Cancelling a close with unsaved changes keeps the editor open. Closing a background tab does not change the active panel.
+
+File tabs are three rows tall with a separate close target up to six columns wide.
+Below 11 terminal rows, tabs use two rows. Paging arrows move through tabs, duplicate names include a parent folder, and shortened labels keep the extension.
+`●` marks unsaved changes. Closing an unsaved file requires confirmation.
+
+### Actions and navigation
+
+Files and, when changes are available, browser review are the first actions in the top toolbar.
+Editor and Up live in a separate bottom navigation bar above the status line:
+
+- Editor stays on the left in Terminal and Git reviews and returns to the editor. Very narrow windows label it Code.
+- Files has no separate Editor button. Tap Files again to return. When the toolbar is hidden, a single Files toggle appears in the bottom bar; More → General → Files also works.
+- Up appears beside it in Files and opens/selects the parent directory.
+- The navigation bar is hidden in the editor.
+- It remains visible in low windows where there is room for its three-row buttons.
+- In an extremely short window, navigation falls back to the menus.
+
+On low screens, Files and Terminal hide their tabs and top action toolbar.
+Git reviews keep their Branch and browser review actions available even in a low window.
+The editor can also collapse its action toolbar to leave room for content.
+More stays reachable from the file-tab area or status line. More → General → Show toolbar temporarily restores the editor's toolbar; typing hides it again.
+
+Files starts in the current file's directory, or the session's working directory for an empty editor.
+If the working directory is `/`, it uses the user's home directory.
+The browsed directory, expanded folders, selection, and scroll position are preserved within the project.
+Project root in the File section explicitly returns to the repository root.
+
+File scrolling moves whole three-row cards and keeps the selected card fully visible.
+The remaining space can show the current directory path. Use j/k or arrow keys to move between cards.
+Desktop Explorer keeps ordinary single-row entries.
+
+### More
+
+More has File and General sections; File is selected initially.
+
+In the editor, File starts with Save, Copy full path, and Copy relative path, followed by reopening a closed file, Save as, New file, and Close file.
+Image/PDF files show viewing actions instead of an editable-file Save action.
+
+In Files, path copying comes first, followed by file creation, rename, delete, and refresh.
+File Copy/Cut/Paste operations have their own Clipboard submenu.
+
+General contains Files, Find, Search, Terminal, Changes, Compare branches, Browser review, Git actions, Layout, and Usage.
+Navigation is kept out of these action lists when the dedicated navigation bar is available.
+Nested-menu Back appears at the left of the popup header; Next shows the page number.
+Menu items and header controls are clickable across their full frames.
+
+### Switching layout
+
+Click the status-line Layout control to choose Auto, Mobile, or Desktop directly.
+Narrow windows abbreviate the label to something like `[ Auto:M ]`.
+
+You can also use:
+
+```sh
+NVIM_UI=mobile nvim .
+NVIM_UI=desktop nvim .
+```
+
+Inside Neovim, use `:UIMode auto`, `:UIMode mobile`, or `:UIMode desktop`.
+Cmd-Shift-M or `<leader>ul` opens the layout chooser.
+The command affects the current process; the environment variable sets the startup preference.
+
+Switching Desktop / Mobile preserves the selected panel, file, and view position.
+Changes retains the comparison, selected history commit, file-list width, cursor, scrolling, and fold settings.
+Inline restores its selected file and view as well.
+
+Automated checks exercise terminal grids and Neovim mouse events.
+Physical touch, selection, and Rex keyboard behavior still require verification on the device.
+
+## Copying file paths
+
+Use Path in the Files toolbar, the first path-copy actions in More → File, or the desktop Explorer context menu.
+`<leader>yp` copies the full path; `<leader>yr` copies the path relative to the project.
+
+Paths outside the project can include `../`.
+The value is written to the system clipboard and the regular register.
+Inside Rex or SSH, the configuration also sends OSC 52 for the viewing terminal's clipboard.
+Clipboard permissions and OSC 52 support depend on the client.
+
+## Changes and branch comparison
+
+Changes reviews working-tree and staged changes. Staged opens the staged comparison.
+Git versions are read-only; editing the working file is a separate action.
+
+| Control | Action |
+| --- | --- |
+| Click a file in the Changes tree | Open its diff |
+| Click a folder | Expand or collapse it |
+| Branch | Choose a different branch with the mouse |
+| Columns | Put the two versions side by side |
+| Stack | Put one version above the other |
+| Inline | Show removed and added lines in one view |
+| Edit file | Open the selected working-tree file in the editor |
+| Back on desktop | Leave the review and return to the editor |
+| Editor in mobile navigation | Return to the editor |
+
+A double click does not toggle a folder twice.
+Thin lines separate files in the native tree; Inline underlines its list rows.
+
+Tree indentation adapts to visible depth and panel width.
+It uses two spaces per level when there is room, and one when the tree becomes too deeply indented.
+The step is uniform across the tree and recalculates after resizing or folding.
+Folder arrows use ordinary `▸` / `▾` characters.
+
+Drag the right edge of the Changes list to see longer paths.
+The width survives Columns / Stack / Inline and Desktop / Mobile changes.
+The activity bar stays at the far left after Diffview rebuilds its windows.
+
+To compare branches, use desktop More → Compare branches or mobile Changes → Branch.
+More → General → Compare branches is also available on mobile.
+Choose a local or remote branch. The comparison uses that branch's tip and the current HEAD; uncommitted and unsaved edits are excluded.
+It does not check out a branch or change working files.
+
+Desktop has a file list and two diff sides; Mobile shows one diff with file names.
+The default desktop arrangement follows the available width.
+An explicit Columns / Stack choice survives resizing until Neovim exits.
+Empty or still-loading diffs do not offer unsafe layout switches.
+
+Inline selects a file with one click. Switching back to Columns / Stack retains that selection.
+Its close button exits the Inline view.
+
+Desktop More → File history opens history for the current file.
+Tab / Shift-Tab and More → Prev file / Next file move between review entries.
+Other Git actions include Preview hunk, Stage hunk, and Blame line.
+
+Keyboard shortcuts include `Space g d` for Changes, `Space g s` for Staged, `Space g h` for history, `Space g p` for a hunk, and `[c` / `]c` for previous / next change.
+
+The project root comes from the working file and its directory.
+Viewing an unrelated temporary file does not replace the saved project root.
+Use `:cd /path/to/repository` to select a project when starting from a file outside Git.
+
+## Browser review: Plannotator
+
+Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the separately installed Tessera Review (`pln`). Desktop shows Plannotator; phone controls use Review and Agent review to retain space for large targets and navigation.
+
+Use **Compare branches** to choose the base and target, then press the browser button. The same button follows working, staged and history comparisons too. No main/master/develop name is assumed. From the editor it shows tracked unstaged changes, as before. Save files first; untracked files are excluded and never added to the index. Empty comparisons hide the button.
+
+
+Plannotator receives a static unified patch of the exact selected comparison. It uses native browser settings; configure Tessera Review's Rex handler to open on the viewing client. Repeated clicks on an active comparison do not create duplicate reviews. Close the review before recapturing changed files. Standalone approval, comments and close return to this editor, with output available through `:BrowserReviewResult`; no agent is inferred or launched. This child review is not certified to survive editor closure.
+
+For a new manually written review, choose More → General → Agent review, then native Reviews → On this computer → the intended changes. Add comments, press Send to an agent, verify the exact To session and comment count, and press Start review. This uses Plannotator's person-authored local-review workflow. It does not require the agent to publish first, but the recipient must have a connected native integration.
+
+For an existing agent-published review, use `:ReviewInbox` (or `:ReviewInbox THREAD_ID`) to open the native Inbox and the review published by that assigned agent's official integration. An independent editor snapshot does not inherit an agent recipient merely by sharing a worktree. Publishing new editor-selected comparisons with a validated agent binding remains unfinished. See the root installation guide for module selection, configuration, and removal.
+
+## Images, PDF, and Markdown
+
+Open files through Explorer or Find.
+[Snacks.image](https://github.com/folke/snacks.nvim/blob/main/docs/image.md) displays images and PDF pages in ordinary file tabs.
+PDF header arrows move between pages. The image stays within the content area, leaving tabs and controls visible.
+Close it with the file tab's close button. Mobile Files restores its tree when the image was opened from there;
+other opening paths retain the regular file-tab behavior.
+
+Opening More, search, or a dialog hides graphics until the popup closes.
+Switching to Files or Terminal removes the graphics until the image tab is shown again.
+
+[render-markdown](https://github.com/MeanderingProgrammer/render-markdown.nvim) formats Markdown in the editor.
+The MD preview header button switches between rendered formatting and source.
+Text remains editable, and markup is visible on the cursor line.
+An image link can show an inline preview.
+
+Image display requires Kitty Graphics Protocol support. The configuration uses regular image placements to retain the terminal's ANSI palette.
+Without compatible graphics support, Markdown text still works and image viewing reports the limitation.
+
+PDF viewing renders pages as images, without text selection or document search.
+Check image dependencies and `:checkhealth snacks` if rendering fails.
+The installer builds `markdown` and `markdown_inline` parsers. After plugin changes, run `:TSUpdate markdown markdown_inline`.
+
+## Terminal
+
+Terminal opens or hides the integrated shell while keeping its process alive.
+On desktop it docks below the editor; on mobile it occupies the main area.
+Terminal buffers do not appear as file tabs.
+
+Click the terminal to type. Double Escape leaves terminal input mode.
+Cmd-V pastes the clipboard where key forwarding is configured; Ctrl-C interrupts the foreground command.
+On mobile, More provides Paste and Ctrl-C. Pasting does not execute text until you press Enter.
+
+## Mouse and trackpad scrolling
+
+Vertical mouse-wheel movement uses a one-line step and horizontal scrolling uses two columns.
+Mobile Files scrolls one complete card at a time and ignores horizontal gestures.
+
+Neovim's `smoothscroll` is enabled for wrapped lines.
+This reduces the scroll step; it does not animate trackpad input.
+
+## Usage reports
+
+The Usage activity opens [ccusage.nvim](https://github.com/S1M0N38/ccusage.nvim) reports.
+Codex usage shows the last seven days through the CLI. Claude usage uses the plugin's current-block data.
+Node.js and the ccusage CLI are installed by the full setup.
+
+Reports load asynchronously and show errors in their own window.
+Close them using the close button, q, Escape, or Cmd-W.
+`:CCUsage` and `:checkhealth ccusage` are available directly.
+
+The report uses your own data and does not give an exact remaining subscription balance.
+
+## macOS shortcuts in Rex
+
+The optional Rex configuration forwards these keys while the foreground program is `nvim`.
+Other programs retain Rex's normal actions. System quit/hide/minimize and window-management keys remain with macOS / Rex.
+
+| Shortcut | Action |
+| --- | --- |
+| Cmd-C, Ctrl-C with a selection | Copy to the system clipboard |
+| Cmd-X / Cmd-V / Cmd-A | Cut / paste / select the whole file |
+| Cmd-S / Cmd-Shift-S | Save / Save as |
+| Cmd-Z / Cmd-Shift-Z | Undo / redo |
+| Cmd-P / Cmd-O | Find and open a project file |
+| Cmd-F | Search in the current file; press Enter to search |
+| Cmd-G / Cmd-Shift-G | Next / previous match |
+| Cmd-Shift-F | Search project contents |
+| Cmd-B | Toggle Explorer |
+| Cmd-N / Cmd-T | New file |
+| Cmd-W | Close the file with an unsaved-change check |
+| Cmd-Shift-T | Reopen a closed file |
+| Cmd-[ / Cmd-] | Previous / next open file |
+| Cmd-Left / Cmd-Right | Start / end of line |
+| Cmd-Up / Cmd-Down | Start / end of file |
+| Option-Left / Option-Right | Move by word |
+| Shift with the movement keys above | Select text |
+| Option-Backspace / Cmd-Backspace | Delete a word / delete to start of line in Insert mode |
+
+Standard Vim commands remain available. `i` enters Insert mode; Escape returns to Normal mode.
+Ctrl-C without a selection retains its cancel behavior and interrupts commands in the terminal.
+Other terminal apps need their own key-forwarding configuration for macOS shortcuts.
+
+## Development and verification
+
+See [AGENTS.md](../../../AGENTS.md) for running checks against the correct installed or isolated configuration.
+Tests create temporary projects and exercise real Neovim UI mouse events.
+The installer check uses temporary XDG directories and substituted package-manager commands.
+
+The original research notes are available in Russian: [community setups](community-setups.md), [mobile layout](mobile-layout.md), and [mobile-ready solutions](mobile-ready-solutions.md).

@@ -1,0 +1,73 @@
+-- Opt-in real native patch-review check. No browser, provider, or agent starts.
+local config = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
+vim.opt.runtimepath:prepend(config)
+assert(vim.fn.executable('pln') == 1, 'Install Tessera Review first')
+local root = vim.fn.tempname() .. ' with spaces'
+vim.fn.mkdir(root, 'p')
+root = vim.uv.fs_realpath(root)
+local function git(...)
+  local args = { 'git', '-C', root }; vim.list_extend(args, { ... })
+  local result = vim.system(args, { text = true }):wait()
+  assert(result.code == 0, result.stderr); return vim.trim(result.stdout)
+end
+local function commit(text)
+  vim.fn.writefile({ text }, root .. '/file.txt'); git('add', 'file.txt')
+  git('-c', 'user.name=Check', '-c', 'user.email=check@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', text)
+end
+git('init', '-qb', 'develop'); commit('BASE'); local base = git('rev-parse', 'HEAD')
+git('checkout', '-qb', 'task/review'); commit('COMMITTED'); local head = git('rev-parse', 'HEAD')
+vim.fn.writefile({ 'STAGED' }, root .. '/file.txt'); git('add', 'file.txt')
+vim.fn.writefile({ 'UNSTAGED' }, root .. '/file.txt')
+local index = vim.fn.readfile(root .. '/.git/index', 'b')
+vim.env.TESSERA_NVIM_REVIEW = 'plannotator'
+vim.env.PLANNOTATOR_BROWSER = 'none'
+vim.env.PLANNOTATOR_DATA_DIR = root .. '/native-data'
+vim.env.PLANNOTATOR_GIT_REMOTE_CHECK = '0'
+vim.env.PLANNOTATOR_SHARE = 'disabled'
+vim.env.PLANNOTATOR_AI = 'disabled'
+vim.env.PLANNOTATOR_UPDATE_CHECK = '0'
+local review = require('browser_review')
+local notices = {}
+local function feedback(message) notices[#notices + 1] = message end
+local origin
+local function http(path, exit)
+  local args = { 'curl', '--silent', '--fail', '--max-time', '1' }
+  if exit then vim.list_extend(args, { '-X', 'POST', '-H', 'Content-Type: application/json', '-d', '{}' }) end
+  args[#args + 1] = origin .. path
+  return vim.system(args, { text = true }):wait()
+end
+local ok, err = pcall(function()
+  for _, case in ipairs({
+    { { 'working' }, 'STAGED', 'UNSTAGED' },
+    { { 'staged' }, 'COMMITTED', 'STAGED' },
+    { { head, base }, 'BASE', 'COMMITTED' },
+    { { head }, 'BASE', 'COMMITTED' },
+  }) do
+    local tcp = vim.uv.new_tcp(); assert(tcp:bind('127.0.0.1', 0))
+    local port = tcp:getsockname().port; tcp:close(); vim.wait(10)
+    vim.env.PLANNOTATOR_PORT = tostring(port); origin = 'http://127.0.0.1:' .. port
+    review.open(root, case[1], feedback)
+    review.open(root, case[1], feedback) -- Capture is already reserved.
+    assert(notices[#notices]:find('already open', 1, true))
+    local body
+    assert(vim.wait(15000, function()
+      local response = http('/api/diff')
+      if response.code == 0 then body = response.stdout; return true end
+      return false
+    end, 80), table.concat(notices, '\n'))
+    assert(body:find(case[2], 1, true) and body:find(case[3], 1, true), body)
+    if case[1][1] ~= 'working' then assert(not body:find('UNSTAGED', 1, true), body) end
+    assert(http('/api/exit', true).code == 0)
+    assert(vim.wait(10000, function() return next(review.running) == nil end, 20))
+    assert(vim.deep_equal(index, vim.fn.readfile(root .. '/.git/index', 'b')), 'Index changed')
+    assert(git('rev-parse', 'HEAD') == head, 'HEAD changed')
+    assert(vim.fn.readfile(root .. '/file.txt')[1] == 'UNSTAGED', 'Worktree changed')
+  end
+  assert(review.result and vim.api.nvim_buf_is_valid(review.result))
+  vim.env.TESSERA_NVIM_REVIEW = 'none'
+  assert(not review.available(root, { 'working' }, feedback))
+end)
+if origin then pcall(http, '/api/exit', true) end
+if not ok then error(err) end
+vim.fn.delete(root, 'rf')
+print('PASS: native Plannotator selected working/staged/branch/history snapshots, repeated clicks, result and Git preservation')

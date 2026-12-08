@@ -1,0 +1,95 @@
+#!/bin/bash
+set -euo pipefail
+
+with_rex=false
+browser_review=''
+usage() {
+  echo 'Usage: bash scripts/setup-nvim [--with-rex] [--browser-review none|plannotator]'
+}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --with-rex) with_rex=true; shift ;;
+    --browser-review)
+      [ "$#" -ge 2 ] || { usage >&2; exit 1; }
+      browser_review=$2; shift 2
+      case "$browser_review" in none|plannotator) ;; *) usage >&2; exit 1;; esac ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
+  esac
+done
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+review_config="$config_dir/tessera/nvim-review"
+if [ -z "$browser_review" ]; then
+  browser_review=none
+  if [ -f "$review_config" ]; then IFS= read -r browser_review < "$review_config" || true; fi
+fi
+case "$browser_review" in none|plannotator) ;; *) echo "Unsupported review setting in $review_config; choose --browser-review none or plannotator" >&2; exit 1;; esac
+if [ -L "$config_dir/tessera" ] || [ -L "$review_config" ]; then
+  echo 'Review settings are symlink-managed; configure them manually instead.' >&2; exit 1
+fi
+if { [ -e "$config_dir/tessera" ] && [ ! -d "$config_dir/tessera" ]; } || { [ -e "$review_config" ] && [ ! -f "$review_config" ]; }; then
+  echo 'Review settings path has an incompatible type; nothing overwritten.' >&2; exit 1
+fi
+if [ "$browser_review" = plannotator ]; then
+  command -v pln >/dev/null 2>&1 || {
+    echo 'Install Tessera Review first: https://github.com/naqswell/tessera-review#installation' >&2; exit 1;
+  }
+fi
+[ "$(uname -s)" = Darwin ] || { echo 'This installer requires macOS' >&2; exit 1; }
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if ! command -v brew >/dev/null 2>&1; then
+  for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [ -x "$candidate" ]; then eval "$("$candidate" shellenv)"; break; fi
+  done
+fi
+command -v brew >/dev/null 2>&1 || { echo 'Install Homebrew first: https://brew.sh' >&2; exit 1; }
+eval "$(brew shellenv)"
+xcrun --find clang >/dev/null 2>&1 || { echo 'Install Command Line Tools first: xcode-select --install' >&2; exit 1; }
+if $with_rex; then
+  command -v rex >/dev/null 2>&1 || { echo 'Install Rex and its CLI before using --with-rex' >&2; exit 1; }
+fi
+
+(
+  unset HTTP_PROXY HTTPS_PROXY
+  brew bundle check --file="$repo_dir/Brewfile.nvim" >/dev/null 2>&1 || brew bundle install --file="$repo_dir/Brewfile.nvim"
+)
+if ! command -v ccusage >/dev/null 2>&1; then npm install --global --prefix="$(brew --prefix)" ccusage; fi
+
+
+mkdir -p "$config_dir"
+link_config() {
+  local package_dir="$1" package="$2" target="$config_dir/$2" backup
+  if [ -d "$target" ] && [ "$target" -ef "$package_dir/$package" ]; then return; fi
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    if ! { [ -d "$target" ] && stow --simulate --no-folding --dir="$package_dir" --target="$target" "$package" >/dev/null 2>&1; }; then
+      backup="$target.backup-$(date +%Y%m%d-%H%M%S)-$$"
+      mv "$target" "$backup"
+      echo "Previous config saved: $backup"
+    fi
+  fi
+  mkdir -p "$target"
+  stow --restow --no-folding --dir="$package_dir" --target="$target" "$package"
+}
+link_config "$repo_dir/nvim/.config" nvim
+lock_backup="$(mktemp)"
+cp "$config_dir/nvim/nvim-pack-lock.json" "$lock_backup"
+restore_lock() {
+  cp "$lock_backup" "$config_dir/nvim/nvim-pack-lock.json"
+  rm -f "$lock_backup"
+}
+trap restore_lock EXIT
+TESSERA_NVIM_REVIEW="$browser_review" nvim --headless -u "$config_dir/nvim/init.lua" -l "$repo_dir/nvim/.config/nvim/tests/check_install.lua" "$lock_backup"
+if $with_rex; then
+  link_config "$repo_dir/rex/.config" rex
+  rex config reload
+fi
+mkdir -p "$config_dir/tessera"
+if [ -f "$review_config" ] && [ "$(cat "$review_config")" != "$browser_review" ]; then
+  cp -p "$review_config" "$review_config.backup-$(date +%Y%m%d-%H%M%S)-$$"
+fi
+review_tmp="$(mktemp "$config_dir/tessera/.nvim-review.XXXXXX")"
+printf '%s\n' "$browser_review" > "$review_tmp"
+mv "$review_tmp" "$review_config"
+echo "Browser review: $browser_review"
+echo 'Neovim is ready. Restart Neovim to use the installed config.'

@@ -1,0 +1,21 @@
+name: Editor checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install independent editor
+        run: bash scripts/setup-nvim --browser-review none
+      - name: Check portable archive and provider selection
+        run: python3 nvim/.config/nvim/tests/check_portable.py
+      - name: Check editor and browser controls
+        working-directory: nvim/.config/nvim
+        run: |
+          for check in check_review_ui check_mobile check_mouse check_branches check_layout_state check_media check_file_return check_theme; do
+            nvim --headless -u NONE -i NONE -l "tests/$check.lua"
+          done
+      - run: git diff --check

@@ -1,0 +1,9 @@
+# Installation preflight before the initial history snapshot — 2026-12-08
+
+Read README.md, AGENTS.md, the dependency manifest, installer, export helper and CI configuration against the final runtime. Confirmed macOS and Command Line Tools/Homebrew prerequisites; independent editor installation; explicit Plannotator and Rex selection; native pln PATH setup; backup behavior; stable checkout requirements; plugin locking; dependency-version limits; updates/restoration; and supported agent/browser evidence.
+
+Corrected the optional browser example to install Tessera Review and load its PATH before selecting Plannotator. Removed the implication that Rex must be selected with Plannotator. Clarified that an agent-assisted installation must retain the selected browser flag when adding --with-rex. Updated the module boundary to include native person-authored manual comments without claiming arbitrary editor-patch delivery.
+
+The portable archive check passed with NVIM_PORTABLE_COLD=1: no existing Neovim data profile, plugins downloaded at locked revisions, Markdown parsers built, and startup verified. It also checked conflicting configuration backups, repeat setup, optional Rex, selected/disabled browser review, legacy rejection, obsolete-link pruning, and preservation of user files and the plugin lock. Homebrew/npm/Rex are substituted in the portable fixture; their availability and platform constraints are documented rather than presented as a clean-OS test. The actual installed editor's startup and full local UI/native-capture checks had passed separately.
+
+The repository has one remote branch, main, and no tags at preflight. The history replacement uses the reviewed current tree, a parentless initial commit and an explicit expected-old-SHA force-with-lease. It does not modify Tessera Review or application configuration. A full fresh clone is used to verify the public branch has one commit and the expected contents.

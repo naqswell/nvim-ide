@@ -1,0 +1,10 @@
+.DS_Store
+._*
+*.swp
+*.bak
+__pycache__/
+*.pyc
+*.tar.gz
+.env
+*.local
+*.secret
