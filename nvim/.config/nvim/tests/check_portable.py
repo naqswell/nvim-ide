@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix='nvim-portable-') as directory:
         native = user_bin / 'plannotator'
         native.write_text('#!/bin/sh\nif [ "${1-}" = data-dir ]; then printf "%s/native data\\n" "$HOME"; else printf "plannotator 0.29.25\\n"; fi\n')
         native.chmod(0o700)
-        pair = dict(env, HOME=str(home), ZDOTDIR=str(home / 'zsh'), PATH=clean_path,
+        pair = dict(env, TESSERA_REVIEW_RUNTIME=str(source / 'target/debug/tessera-review'), HOME=str(home), ZDOTDIR=str(home / 'zsh'), PATH=clean_path,
                     XDG_CONFIG_HOME=str(home / 'config'), XDG_STATE_HOME=str(home / 'state'),
                     XDG_CACHE_HOME=str(home / 'cache'),
                     XDG_DATA_HOME=env.get('XDG_DATA_HOME', str(original_home / '.local/share')))

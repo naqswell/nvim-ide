@@ -60,6 +60,42 @@ function M.show_result()
   else vim.notify('No Plannotator result yet') end
 end
 
+function M.choose_agent(root, feedback, done, force)
+  local function query(command, options, callback)
+    local ok, err = pcall(vim.system, command, options, vim.schedule_wrap(callback))
+    if not ok then feedback('Cannot select review agent: ' .. tostring(err)); done(false) end
+  end
+  -- Probe help before using the new command: older pln treats unknown words as review targets.
+  query({ 'pln', '--help' }, { text = true, timeout = 5000 }, function(help)
+    if not (help.stdout or ''):find('agent --clear', 1, true) then done(true); return end
+    query({ 'pln', 'agent', '--json' }, { cwd = root, text = true, timeout = 15000 }, function(result)
+      local ok, state = pcall(vim.json.decode, result.stdout or '')
+      if result.code ~= 0 or not ok or type(state) ~= 'table' then
+        feedback('No agent connection confirmed; final feedback stays local unless a worktree agent is assigned')
+        done(true); return
+      end
+      if not force and type(state.current) == 'table' then done(true); return end
+      if #state.agents == 0 then feedback('No connected agent for this repository; use pln agent after connecting it'); done(true); return end
+      local entries = {}
+      local function assign(args)
+        query(args, { cwd = root, text = true, timeout = 15000 }, function(saved)
+          if saved.code ~= 0 then feedback(vim.trim(saved.stderr or 'Cannot assign agent')) end
+          done(saved.code == 0)
+        end)
+      end
+      for _, agent in ipairs(state.agents) do
+        entries[#entries + 1] = { label = agent.host .. ' · ' .. agent.session:sub(1, 8)
+          .. (agent.label and ' · ' .. agent.label or ''),
+          action = function() assign({ 'pln', 'agent', agent.host, agent.session }) end }
+      end
+      entries[#entries + 1] = { label = 'Inspect only', action = function() assign({ 'pln', 'agent', '--clear' }) end }
+      require('layout_ui').actions(entries, 'Send feedback to', nil, nil, nil, function(confirmed)
+        if not confirmed then done(false) end
+      end)
+    end)
+  end)
+end
+
 function M.open(root, revisions, feedback)
   local provider = M.provider()
   if provider == 'none' then feedback('Browser review is disabled'); return end
@@ -68,6 +104,7 @@ function M.open(root, revisions, feedback)
   if M.running[key] then feedback('This Plannotator review is already open'); return end
   -- Reserve before the asynchronous capture so repeated clicks cannot race.
   M.running[key] = true
+  local function capture_comparison()
   local cmd = { 'git', '-C', root, 'diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color' }
   if revisions[1] == 'staged' then cmd[#cmd + 1] = '--cached'
   elseif revisions[1] ~= 'working' then
@@ -83,10 +120,10 @@ function M.open(root, revisions, feedback)
     -- historical ranges remain exact static inspections, never a different diff.
     local function start(native, inbox)
       if native then
-        feedback(inbox and 'Threads > Send delivers to your chosen connected agent; final Send Feedback returns here'
-          or 'Local review: agent delivery is not confirmed. Start Inbox and connect the agent; final feedback stays in Neovim')
+        feedback(inbox and 'Use the normal Send Feedback button. A saved worktree assignment controls agent delivery.'
+          or 'Local review: agent delivery is not confirmed. Start Inbox and select the worktree agent first')
       else
-        feedback('History snapshot only: agent sending is unavailable for this comparison; feedback returns to Neovim')
+        feedback('Exact history snapshot; Send Feedback uses the saved worktree agent, if assigned')
       end
       local comparison = table.concat(revisions, ' vs ')
       local command = { 'pln', 'review', '--title', vim.fn.fnamemodify(root, ':t') .. ' · ' .. comparison }
@@ -107,7 +144,11 @@ function M.open(root, revisions, feedback)
           vim.bo[M.result].modifiable = true
           vim.api.nvim_buf_set_lines(M.result, 0, -1, false, vim.split(text, '\n', { plain = true }))
           vim.bo[M.result].modifiable = false
-          feedback(('Plannotator exited %d; :BrowserReviewResult shows its output'):format(result.code))
+          local parsed, decision = pcall(vim.json.decode, result.stdout or '')
+          if parsed and type(decision) == 'table' and type(decision.tessera) == 'table' then
+            feedback(decision.tessera.status == 'accepted' and 'Feedback sent to the assigned agent'
+              or 'Delivery not confirmed; :BrowserReviewResult has the saved receipt')
+          else feedback(('Plannotator exited %d; :BrowserReviewResult shows its output'):format(result.code)) end
         end))
       if not ok then M.running[key] = nil; feedback('Cannot start Plannotator: ' .. tostring(process)); return end
       M.running[key] = process
@@ -147,13 +188,22 @@ function M.open(root, revisions, feedback)
     else M.running[key] = nil; feedback('No changes to show in Plannotator') end
   end))
   if not capturing then M.running[key] = nil; feedback('Cannot capture comparison: ' .. tostring(capture_error)) end
+  end
+  M.choose_agent(root, feedback, function(proceed)
+    if proceed then capture_comparison() else M.running[key] = nil end
+  end)
 end
 
 vim.api.nvim_create_user_command('BrowserReviewResult', M.show_result, {})
+vim.api.nvim_create_user_command('ReviewAgent', function()
+  local root = AgentUI and AgentUI.project_root() or vim.fn.getcwd()
+  M.choose_agent(root, vim.notify, function() end, true)
+end, {})
 vim.api.nvim_create_user_command('ReviewInbox', function(args)
   local command = { 'pln', 'inbox', '--open' }
   if args.args ~= '' then command[#command + 1] = args.args end
-  local ok, err = pcall(vim.system, command, { text = true }, vim.schedule_wrap(function(result)
+  local root = AgentUI and AgentUI.browser_review_context() or vim.fn.getcwd()
+  local ok, err = pcall(vim.system, command, { cwd = root or vim.fn.getcwd(), text = true }, vim.schedule_wrap(function(result)
     if result.code ~= 0 then vim.notify('Cannot open Inbox: ' .. vim.trim(result.stderr or ''), vim.log.levels.ERROR) end
   end))
   if not ok then vim.notify(tostring(err), vim.log.levels.ERROR) end

@@ -194,13 +194,13 @@ Use `:cd /path/to/repository` to select a project when starting from a file outs
 
 ## Browser review: Plannotator
 
-Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop/phone action is **Review**; the secondary **Inbox** entry opens history.
+Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop/phone action is **Review**; **Inbox** stays visible beside Review and opens the worktree discussion. On the narrowest phone toolbar, Files remains in More so both review actions retain readable labels and large targets.
 
 Save files, choose the intended working/staged/branch/history comparison, then press **Review**. Working opens native unstaged changes including untracked files. Staged, base-to-HEAD and the last HEAD commit also use native Git-backed modes. No branch name is assumed, and capture does not change Git state. Repeated clicks on an active comparison are refused. Close it before opening another capture; survival after editor closure is not certified.
 
-To send comments, use the native diff's **Threads** tab: choose the exact connected agent with `@` on first send and press **Send / Send all**. The native Inbox and chosen agent integration must already be running. A normal terminal works; `!nvim` is not an agent binding. No custom browser interface or dispatcher is installed. See the root README and Tessera Review's manual-feedback guide for setup and evidence limits.
+On first Review, choose an explicitly connected agent in the large-target picker or Inspect only. `:ReviewAgent` changes the worktree assignment; `pln agent` is the terminal equivalent. Each intended agent must already be connected through its native integration. A normal terminal works; `!nvim` does not create a binding.
 
-Arbitrary historical ranges not ending at HEAD retain the exact static patch and explicitly report that agent sending is unavailable. Their final feedback returns to `:BrowserReviewResult`. Final CLI decisions from Git-backed reviews return there too; only native live sending establishes comment delivery to the selected recipient. Do not infer approval notification from comment delivery. `:ReviewInbox [THREAD_ID]` remains available for native history.
+Use the usual native **Send Feedback** button. Global/file/line notes go to the selected session through the final-result adapter and native Inbox. Threads is not required. Arbitrary history keeps its exact static patch and can use the same delivery. Native Approve notifies the recipient; Dismiss/empty feedback send nothing. Without an assignment final output stays local. Acceptance is shown in Neovim; `:BrowserReviewResult` retains the output and any retry receipt. Native Inbox handles subsequent delivery; acceptance is not proof of a fix.
 
 Native browser settings apply. Use Tessera Review's optional Rex handler to open on the viewing client. See the root installation guide for independent/combined setup, configuration and removal.
 

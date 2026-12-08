@@ -9,7 +9,7 @@ local icons = {
   Files = '▤', File = '▤', Find = '⌕', ['Find file'] = '⌕', ['Find files'] = '⌕',
   Search = '⌕', ['Search project'] = '⌕', Changes = '⑂', ['Staged changes'] = '⑂',
   Branch = '⑂', ['Compare branches'] = '⑂', Git = '⑂', Staged = '⑂', ['File history'] = '↶', ['Edit file'] = '✎',
-  Review = '↗', ['Inbox'] = '↗', Plannotator = '↗', ['Plannotator in browser'] = '↗',
+  Review = '↗', ['Inbox'] = '✉', Plannotator = '↗', ['Plannotator in browser'] = '↗',
   Terminal = '>_', Term = '>_', More = '⋯', Save = '↓', ['Save as'] = '↓',
   Editor = '‹', Code = '‹', Back = '‹', Up = '↑', ['Parent folder'] = '↑',
   Path = '⧉', ['Copy full path'] = '⧉', ['Copy relative path'] = '⧉', Copy = '⧉',
@@ -635,7 +635,7 @@ end
 function M.layout_card_height()
   return math.max(1, math.min(3, math.floor((vim.o.lines - vim.o.cmdheight - 2) / 3)))
 end
-function M.actions(entries, title, back, layout_menu, section)
+function M.actions(entries, title, back, layout_menu, section, on_close)
   M.dismiss(false)
   local popup = { title = title, entries = entries, back = back, origin = api.nvim_get_current_win(), terminal = vim.bo.buftype == 'terminal', layout_menu = layout_menu, section = section }
   stop_input()
@@ -687,6 +687,7 @@ function M.actions(entries, title, back, layout_menu, section)
     confirm = function(_, item)
       local entry = item and entries[item.menu_index]
       if not entry then return end
+      popup.confirmed = true
       M.dismiss(false)
       vim.schedule(function()
         entry.action()
@@ -703,6 +704,7 @@ function M.actions(entries, title, back, layout_menu, section)
       M.draw_menu_header()
     end,
     on_close = function()
+      if on_close then on_close(popup.confirmed == true) end
       if M.popup ~= popup then return end
       M.popup = nil
       vim.schedule(function()
@@ -1023,13 +1025,18 @@ function M.toolbar(state)
     state.toolbar, state.controls = nil, {}
     return
   end
-  local controls = { { key = 'files', label = 'Files' } }
-  local used = vim.fn.strdisplaywidth(controls[1].label) + 2 + 6
+  local review = ui.browser_review_available()
+  local inbox = ui.inbox_available()
+  -- Below 28 columns the three primary review controls need the row;
+  -- Files remains in More. Keep full labels and the existing three-row targets.
+  local controls = inbox and review and vim.o.columns < 28 and {} or { { key = 'files', label = 'Files' } }
+  local used = (#controls > 0 and 7 or 0) + 6
   local function add(key, label)
     local size = vim.fn.strdisplaywidth(label) + 2
     if used + size <= vim.o.columns then controls[#controls + 1] = { key = key, label = label }; used = used + size end
   end
-  if ui.browser_review_available() then add('browser_review', ui.browser_review_label(true)) end
+  if review then add('browser_review', ui.browser_review_label(true)) end
+  if inbox then add('review_inbox', 'Inbox') end
   if state.kind == 'files' then
     add('path_menu', 'Path'); add('diff', 'Changes'); add('find', 'Find')
   elseif state.kind == 'terminal' then

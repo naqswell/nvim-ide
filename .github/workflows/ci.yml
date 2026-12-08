@@ -14,9 +14,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: naqswell/tessera-review
-          ref: f3623701c9217f5843136d5d80ef5ad770919430
+          ref: 1f0f532676309c234b37a367290704049c7a6495
           path: .tessera-integration/review
           persist-credentials: false
+      - name: Build the integration partner runtime
+        working-directory: .tessera-integration/review
+        run: |
+          rustup show
+          cargo build --locked
       - name: Check portable archive and independent/composed installation
         env:
           TESSERA_REVIEW_CHECKOUT: ${{ github.workspace }}/.tessera-integration/review
@@ -24,7 +29,7 @@ jobs:
       - name: Check editor and browser controls
         working-directory: nvim/.config/nvim
         run: |
-          for check in check_review_ui check_mobile check_mouse check_branches check_layout_state check_media check_file_return check_theme; do
+          for check in check_review_agent check_review_ui check_mobile check_mouse check_branches check_layout_state check_media check_file_return check_theme; do
             nvim --headless -u NONE -i NONE -l "tests/$check.lua"
           done
       - run: git diff --check

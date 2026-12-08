@@ -33,6 +33,7 @@ local ok, err = pcall(function()
   wait("local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_layout.b:is_file_open()")
   wait('return AgentUI.browser_review_available()')
   assert(lua('return AgentUI.browser_review_label()') == 'Review')
+  assert(lua([[return AgentUI.tabline():find('AgentUI.review_inbox',1,true)~=nil]]), 'Inbox missing from desktop review bar')
   lua('AgentUI.browser_review()')
   assert(lua('return review_call[2][1]') == 'working')
   lua([[local root,base,head=...; AgentUI.restore_review({root=root,mode='compare',revision=base..'..'..head,files={}})]], root, base, head)
@@ -63,7 +64,14 @@ local ok, err = pcall(function()
     rpc('nvim_input_mouse','left','release','',0,control.row,control.col)
     wait('return review_call~=nil')
     assert(lua('return review_call[2][1]')==head and lua('return review_call[2][2]')==base, 'Border click lost comparison')
-    if width>=32 then
+    local inbox = lua([[for _,c in ipairs(AgentLayout.state().controls) do if c.key=='review_inbox' then
+      assert(c.label=='Inbox' and c.last-c.first+1>=7);local p=vim.api.nvim_win_get_position(AgentLayout.state().toolbar)
+      return {row=p[1]+2,col=p[2]+c.last-1} end end;error('Inbox missing')]])
+    lua('AgentUI.review_inbox=function() inbox_opened=true end;inbox_opened=false')
+    rpc('nvim_input_mouse','left','press','',0,inbox.row,inbox.col)
+    rpc('nvim_input_mouse','left','release','',0,inbox.row,inbox.col)
+    wait('return inbox_opened==true')
+    if width>=40 then
       assert(lua([[for _,c in ipairs(AgentLayout.state().controls) do if c.key=='compare_branches' then return true end end;return false]]), 'Branch is inaccessible')
     end
     lua("AgentLayout.menu('general')")

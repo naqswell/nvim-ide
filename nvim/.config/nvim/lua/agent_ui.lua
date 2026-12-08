@@ -145,6 +145,7 @@ end
 
 local activity = {
   { '▤', 'files', 'Files' }, { '⌕', 'search', 'Search' }, { '⑂', 'diff', 'Changes' }, { '↗', 'browser_review', 'Plannotator' },
+  { '✉', 'review_inbox', 'Inbox' },
   { '>_', 'terminal', 'Terminal' }, { '$', 'usage', 'Usage' }, { '⋯', 'more', 'More' },
 }
 local activity_width = 14
@@ -226,7 +227,7 @@ function M.render_activity()
   local items, lines = {}, {}
   local browser_review = M.browser_review_available()
   for _, item in ipairs(activity) do
-    if item[2] ~= 'browser_review' or browser_review then
+    if (item[2] ~= 'browser_review' or browser_review) and (item[2] ~= 'review_inbox' or M.inbox_available()) then
       if item[2] == 'browser_review' then item = { item[1], item[2], M.browser_review_label() } end
       items[#items + 1] = item
       lines[#lines + 1] = ' ' .. item[1] .. ' ' .. item[3]; lines[#lines + 1] = ''
@@ -638,6 +639,7 @@ function M.tabline()
       .. '%@v:lua.AgentUI.staged@ ' .. responsive.button_label('Staged') .. ' %X'
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
+      .. (M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.edit_file@ ' .. responsive.button_label('Edit file') .. ' %X' or '')
       .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' × %X'
   end
@@ -943,6 +945,7 @@ function M.browser_review_available()
   return root and require('browser_review').available(root, revisions, M.refresh_browser_review) or false
 end
 function M.review_inbox() vim.cmd('ReviewInbox') end
+function M.inbox_available() return require('browser_review').provider() == 'plannotator' end
 function M.browser_review()
   local root, revisions = M.browser_review_context()
   if not root then M.feedback(revisions); return end
@@ -1052,6 +1055,7 @@ function M.inline_winbar()
   return ' %<Inline%=%@v:lua.AgentUI.diff_columns@[ ' .. (wide and '↔ ' or '') .. 'Columns ]%X '
     .. '%@v:lua.AgentUI.diff_stack@[ ' .. (wide and '↕ ' or '') .. 'Stack ]%X '
     .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. M.browser_review_label(not wide) .. ' ]%X ' or '')
+    .. (wide and M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
     .. '%@v:lua.AgentUI.close_inline@%#AgentCloseButton#[ × ]%*%X'
 end
 function M.inline_select(index)
