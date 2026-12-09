@@ -113,7 +113,7 @@ Changes includes **Mode → Working / Staged / Branch / Commits**. Select a comm
 
 The primary browser action is **Review** on desktop and phone. **Inbox** is visible beside Review on the phone toolbar and the desktop Changes panel; it opens this worktree's discussion when available. At 24 columns, Files moves to More to keep Review and Inbox readable. Existing three-row phone controls retain their large hit areas.
 
-Choose a comparison in Neovim, then press **Review**. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
+Choose a comparison in Neovim, then press **Review**. On an ordinary file Review opens the explicit Review scope list; inside an explicit Changes range it opens Plannotator for that exact range. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
 
 On first **Review**, choose an explicitly connected agent for this worktree, or **Inspect only**. Later reviews retain that assignment. Use `:ReviewAgent` to change it; terminal users can run `pln agent`. The native Inbox and official harness integration must already be connected. Neovim can run in a normal terminal; `!nvim` does not create an assignment.
 
