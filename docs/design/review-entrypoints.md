@@ -107,5 +107,11 @@ often in More rather than on the first toolbar row.
 - Notes puts **Send N** at the top, before the drafts.
 - The ordinary-file winbar exposes **Review** directly when a provider is
   available and the window is wide; the phone toolbar/More already exposes it.
-- Still to validate next: whether Review should default to Last Turn for some
-  users, and a measured tap-count pass at the tested phone widths.
+- An empty Review now opens a **Review Welcome** sheet explaining the saved-
+  change/draft/send flow, with large `Choose comparison` and `Close` actions;
+  it no longer hides Review or silently substitutes another comparison.
+- Notes and `ReviewSend` both use the same recipient/count/changed-code
+  confirmation; no Send appears without an assigned agent. The form uses
+  `Save draft`/`Cancel`, with a discard confirmation when text exists.
+- Still to validate next: real-device tap-count and software-keyboard checks,
+  plus phone toolbar packing for Notes/Last Turn/Inbox.

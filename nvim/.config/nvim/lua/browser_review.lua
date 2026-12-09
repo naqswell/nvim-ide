@@ -72,23 +72,10 @@ function M.choose_agent(root, feedback, done, force)
 end
 
 local function empty_review(root, revisions, feedback)
-  require('layout_ui').actions({
-    { label = 'Review staged changes', icon = '⑂', action = function()
-      M.open(root, { 'staged' }, feedback)
-    end },
-    { label = 'Review last commit', icon = '↶', action = function()
-      M.open(root, { 'HEAD' }, feedback)
-    end },
-    { label = 'Choose comparison', icon = '▦', action = function()
-      require('agent_ui').change_mode()
-    end },
-    { label = 'Open Last Turn', icon = '◷', action = function()
-      require('last_turn').open_latest()
-    end },
-    { label = 'Close', icon = '×', action = function() end },
-  }, ((revisions[1] == 'working' or revisions[1] == nil) and 'No working changes'
-    or revisions[1] == 'staged' and 'No staged changes'
-    or 'No changes in this comparison') .. ' · review another comparison', nil, nil, nil, function() end)
+  local label = (revisions[1] == 'working' or revisions[1] == nil) and 'Working changes'
+    or revisions[1] == 'staged' and 'Staged changes'
+    or ('Comparison ' .. tostring(revisions[1]))
+  require('review_welcome').show(root, revisions, label)
 end
 
 function M.open(root, revisions, feedback)
