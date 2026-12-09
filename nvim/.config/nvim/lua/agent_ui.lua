@@ -1536,7 +1536,7 @@ function M.setup()
       local win = vim.fn.getmousepos().winid
       if api.nvim_win_is_valid(win) then
         if vim.w[win].agent_mobile_toolbar or vim.w[win].agent_mobile_navigation or vim.w[win].agent_mobile_tabs or vim.w[win].agent_mobile_status
-          or vim.w[win].agent_mobile_menu or (responsive.popup and win == responsive.popup.header_win) then return '<Ignore>' end
+          or (responsive.popup and win == responsive.popup.header_win) then return '<Ignore>' end
         if not horizontal and responsive.active() and vim.bo[api.nvim_win_get_buf(win)].filetype == 'neo-tree' then
           return '<Cmd>lua AgentUI.scroll_tree(' .. win .. ',' .. tostring(event == '<ScrollWheelDown>') .. ')<CR>'
         end
