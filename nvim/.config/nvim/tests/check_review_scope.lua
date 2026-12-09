@@ -55,10 +55,19 @@ local function clear_log()
   vim.fn.delete(log)
   lua('require("browser_review").running={}')
 end
+local function select_scope(prefix)
+  wait("return AgentLayout.popup and AgentLayout.popup.title=='Review scope'")
+  local index = lua([[local prefix=...;for i,e in ipairs(AgentLayout.popup.entries) do
+    if e.label:sub(1,#prefix)==prefix then return i end end]], prefix)
+  assert(index, 'Missing scope: ' .. prefix)
+  local card = lua('return AgentLayout.popup.card_height')
+  lua('AgentLayout.select_menu(...)', (index - 1) * card + 1)
+end
 local ok, err = pcall(function()
   rpc('nvim_ui_attach', 120, 40, { rgb = true })
   lua('AgentUI.open_file(...,true)', root .. '/file.txt')
   lua('AgentUI.browser_review()')
+  select_scope('Unpushed')
   local args = wait_review()
   assert(vim.tbl_contains(args, '--diff-type') and vim.tbl_contains(args, 'since-base'), vim.inspect(args))
   local base_index
@@ -72,11 +81,12 @@ local ok, err = pcall(function()
   assert(vim.tbl_contains(args, 'since-base'), vim.inspect(args))
   wait('return next(require("browser_review").running)==nil')
 
-  -- No upstream: automatic Review falls back to all uncommitted changes.
+  -- No upstream: choose the explicit Uncommitted scope instead.
   git('branch', '--unset-upstream')
   git('remote', 'remove', 'origin')
   clear_log()
   lua('AgentUI.browser_review()')
+  select_scope('Uncommitted')
   args = wait_review()
   assert(vim.tbl_contains(args, 'uncommitted'), vim.inspect(args))
   wait('return next(require("browser_review").running)==nil')

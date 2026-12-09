@@ -120,7 +120,7 @@ local function empty_review(root, revisions, feedback)
   require('review_welcome').show(root, revisions, label)
 end
 
-function M.open(root, revisions, feedback, opts)
+function M.open(root, revisions, feedback)
   local provider = M.provider()
   if provider == 'none' then feedback('Browser review is disabled'); return end
   if vim.fn.executable('pln') ~= 1 then feedback('Install Tessera Review to provide pln'); return end
@@ -224,22 +224,16 @@ function M.open(root, revisions, feedback, opts)
     if revisions[1] ~= 'unpushed' or revisions[2] then capture_comparison(); return end
     M.resolve_unpushed(root, function(base, ref)
       if not base then
-        if opts and opts.fallback then
-          feedback(ref)
-          revisions = { 'uncommitted' }
-        else
-          M.running[key] = nil
-          require('review_welcome').explain(root, {
-            comparison = 'Unpushed changes',
-            reason = 'This branch has no upstream, so there is no unpushed range to compare.',
-            primary_label = 'Uncommitted',
-            primary = function() M.open(root, { 'uncommitted' }, feedback) end,
-          })
-          return
-        end
-      else
-        revisions = { 'unpushed', base, ref }
+        M.running[key] = nil
+        require('review_welcome').explain(root, {
+          comparison = 'Unpushed changes',
+          reason = 'This branch has no upstream, so there is no unpushed range to compare.',
+          primary_label = 'Uncommitted',
+          primary = function() M.open(root, { 'uncommitted' }, feedback) end,
+        })
+        return
       end
+      revisions = { 'unpushed', base, ref }
       capture_comparison()
     end)
   end

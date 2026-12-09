@@ -1044,14 +1044,14 @@ function M.last_turn_available() return require('last_turn').available() end
 function M.inbox_available() return require('browser_review').provider() == 'plannotator' end
 function M.browser_review()
   local root, revisions, explicit = M.browser_review_context()
-  if not root then M.feedback(revisions); return end
   if not explicit then
-    local last_turn = require('last_turn')
-    if last_turn.has_turn() then last_turn.open_latest(); return end
-    revisions = { 'unpushed' }
+    -- Do not guess a range or open Plannotator directly from an ordinary file.
+    -- Review scope makes Last Turn, Unpushed and the native ranges explicit.
+    M.change_mode()
+    return
   end
-  require('browser_review').open(root, revisions, M.feedback,
-    revisions[1] == 'unpushed' and { fallback = true } or nil)
+  if not root then M.feedback(revisions); return end
+  require('browser_review').open(root, revisions, M.feedback)
 end
 function M.compare_branches()
   local root = M.project_root()

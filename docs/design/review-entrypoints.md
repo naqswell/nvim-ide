@@ -53,36 +53,26 @@ often in More rather than on the first toolbar row.
 
 ### Fast review entry
 
-- A **Review** action on an ordinary file prefers the current or latest captured
-  **Last Turn** for this worktree. The view names it `Last Turn` and exposes a
-  direct **Scope** action.
-- If no turn has been captured, Review opens **Unpushed**: local commits plus
-  staged, unstaged and untracked changes that are not on the branch upstream.
-  The base is `merge-base HEAD @{upstream}` (or `@{push}`), so upstream-only
-  changes are not included.
-- If there is no upstream, automatic Review falls back to **all uncommitted
-  changes** with a visible message. Choosing **Unpushed** manually shows
-  a `cannot compare` sheet explaining that no upstream exists and offering
-  `Uncommitted` or Close.
-- Explicit `Working` remains the narrower unstaged-only comparison inside
-  Changes. A comparison selected there is never overridden.
-- Nothing is substituted silently: the visible title always names the scope. Scope entries carry an explicit **· nvim** or **· Plannotator** suffix, and the browser action is named **Review in Plannotator**, so the surface is visible before selection.
+- **Review** on an ordinary file opens the explicit **Review scope** list. It
+  does not guess a range and does not open Plannotator by itself. `Last Turn`
+  is first, followed by `Unpushed`, `Uncommitted` and the native ranges.
+- **Last Turn** opens the captured agent turn inside Neovim. Its view names the
+  turn and exposes **Scope**.
+- **Unpushed** compares against `merge-base HEAD @{upstream}` (or `@{push}`):
+  local commits plus staged, unstaged and untracked changes not on upstream.
+  It opens in Plannotator. Without an upstream it opens a `cannot compare`
+  sheet and offers `Uncommitted` or Close; it never substitutes another range.
+- **Uncommitted** opens all pending changes in Plannotator. Explicit `Working`,
+  `Staged`, `Branch` and `Commits` remain Neovim ranges inside Changes.
+- Inside an explicit Changes range, **Review** opens Plannotator for that exact
+  range. A comparison selected there is never overridden.
+- Scope entries carry an explicit **· nvim** or **· Plannotator** suffix, and
+  the browser action is named **Review in Plannotator**, so the surface is
+  visible before selection.
 - If the chosen comparison has no changes, Review opens the **Review Welcome**
   sheet with a scope-specific reason instead of disappearing. The same
   explanation sheet appears for an unavailable `Last Turn` and any other empty
   or unusable range.
-
-### Phone
-
-- 24 columns: **Review**, **Notes N**, **More**.
-- 32/40 columns: **Files**, **Review**, **Notes N**, **More**.
-- Inbox stays in More. Last Turn keeps its name and shows its running state as a
-  badge; its toolbar exposes **Scope**, which opens the same Changes list with
-  Last Turn, Unpushed, Uncommitted, Working, Staged, Branch and Commits.
-- Notes opens with **Send N** at the top, then drafts; pending delivery is a
-  separate prominent block.
-- No Scope/Commits detour for the default review path; those actions live in
-  More.
 
 ## Non-goals
 
@@ -95,7 +85,7 @@ often in More rather than on the first toolbar row.
 
 ## Accepted decisions (2026-12-09, three UX reviews)
 
-- **Review from an ordinary file prefers Last Turn, then Unpushed, then Uncommitted.** If a current or latest captured turn exists for this worktree, Review opens that Last Turn view with its status and a direct **Scope** action. Otherwise it compares against the merge-base with the branch upstream, including local commits and pending changes. Without an upstream it falls back to all uncommitted changes and says so. An explicit comparison selected in Changes is never overridden. **Unpushed** is a peer of **Last Turn** in the Changes scope picker; it is not duplicated in More or the desktop Git menu. `:ReviewUnpushed` remains a command shortcut. The title always names the scope, so this is a visible default rather than a silent substitution or recency guess.
+- **Review from an ordinary file always opens the explicit Review scope list.** Nothing is guessed and Plannotator does not open until the user picks a range. `Last Turn` is listed first, then `Unpushed` and `Uncommitted`, then the native `Working`, `Staged`, `Branch` and `Commits` ranges. `Last Turn` and `Working`/`Staged`/`Branch`/`Commits` open in Neovim; `Unpushed` and `Uncommitted` open in Plannotator. Inside an explicit Changes range, Review opens Plannotator for that exact range. **Unpushed** is a peer of **Last Turn** in the Changes scope picker and is not duplicated in More or the desktop Git menu. `:ReviewUnpushed` remains a command shortcut. Every entry names its surface with `· nvim` or `· Plannotator`.
 - **An unusable scope explains itself.** If the user chooses Unpushed without an upstream, Last Turn without a captured turn, Staged with nothing staged, or another empty range, Review opens a sheet that states why nothing can be compared and offers one relevant next action plus Close. It does not show a misleading empty diff or silently swap ranges.
 - **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Cancelling with text asks before discarding it. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
 - **Phone toolbar packing.** At 24 columns the first row is `Review Notes N More`; at 32/40 columns it is `Files Review Notes N More`. Inbox moves to More, and Scope/Branch/Staged stay in More rather than consuming the default review path.

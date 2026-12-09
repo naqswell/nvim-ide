@@ -31,12 +31,11 @@ local ok, err = pcall(function()
   lua([[require('browser_review').open=function(root,revs) _G.review_call={root,revs} end]])
   lua('AgentUI.open_file(...,true)', root .. '/file.txt')
   lua('AgentUI.browser_review()')
-  assert(lua('return review_call[2][1]') == 'unpushed', 'ordinary-file Review did not start from unpushed changes')
-  lua([[local lt=require('last_turn');local has,open=lt.has_turn,lt.open_latest
-    lt.has_turn=function() return true end;lt.open_latest=function() _G.lastturn_opened=true end
-    review_call=nil;AgentUI.browser_review();lt.has_turn,lt.open_latest=has,open]])
-  assert(lua('return lastturn_opened == true and review_call == nil') == true,
-    'captured Last Turn was not preferred')
+  wait("return AgentLayout.popup and AgentLayout.popup.title=='Review scope'")
+  assert(lua([[local actions={};for _,e in ipairs(AgentLayout.popup.entries) do actions[#actions+1]=e.action end
+    return actions[1]==AgentUI.last_turn and actions[2]==AgentUI.unpushed and actions[3]==AgentUI.uncommitted
+      and review_call==nil]]), 'ordinary-file Review did not open the explicit scope list')
+  lua('AgentLayout.dismiss(false)')
   lua('AgentUI.diff()')
   wait("local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_layout.b:is_file_open()")
   wait('return AgentUI.browser_review_available()')
