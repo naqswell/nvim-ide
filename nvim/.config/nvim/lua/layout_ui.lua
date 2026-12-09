@@ -239,29 +239,12 @@ function M.tree_cards(main)
       bottom:append(card[3], 'NeoTreeIndentMarker')
       return { top, middle, bottom }
     end
-    vim.keymap.set('n', '<Left>', function()
-      local node = tree:get_node()
-      local root = tree:get_nodes()[1]
-      if node and root and node:get_id() == root:get_id() then
-        M.parent()
-      else
-        api.nvim_feedkeys(api.nvim_replace_termcodes('<Left>', true, false, true), 'n', false)
-      end
-    end, { buffer = state.bufnr, desc = 'Collapse, select parent or leave the root' })
     for _, item in ipairs({ { 'j', 1 }, { '<Down>', 1 }, { 'k', -1 }, { '<Up>', -1 } }) do
       local key, direction = item[1], item[2]
       vim.keymap.set('n', key, function()
         local active = M.state()
         if not M.mobile or not active or active.win ~= api.nvim_get_current_win() then
           api.nvim_feedkeys(api.nvim_replace_termcodes(key, true, false, true), 'n', false); return
-        end
-        local node = tree:get_node()
-        local nodes = tree:get_nodes()
-        if node and nodes[1] and node:get_id() == nodes[1]:get_id() and direction < 0 then
-          M.focus_toolbar(); return
-        end
-        if node and nodes[#nodes] and node:get_id() == nodes[#nodes]:get_id() and direction > 0 then
-          M.focus_navigation(); return
         end
         for _ = 1, vim.v.count1 do
           local _, first, last = tree:get_node()
@@ -363,12 +346,7 @@ function M.ensure()
     M.decorate(state)
   end
   if api.nvim_win_get_config(previous).relative == '' then
-    stop_input()
-    if M.mobile and state.kind == 'editor' and api.nvim_buf_get_name(state.buf) == '' and valid(state.toolbar) then
-      api.nvim_set_current_win(state.toolbar)
-    else
-      api.nvim_set_current_win(state.win)
-    end
+    stop_input(); api.nvim_set_current_win(state.win)
   end
   if review_state then M.git(review_state.mode, review_state.revision, review_state.root, review_state.title) end
   if browser then M.files() end
@@ -904,11 +882,8 @@ function M.focus_draw(state, kind)
   local control = info.controls[index]
   if not control or not control.first then return end
   for row = 0, 2 do
-    local line = api.nvim_buf_get_lines(buf, info.row_start + row, info.row_start + row + 1, false)[1] or ''
-    local first = #vim.fn.strcharpart(line, 0, control.first - 1)
-    local last = #vim.fn.strcharpart(line, 0, control.last)
-    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, first,
-      { end_col = last, hl_group = 'AgentKeyboardFocus', priority = 300 })
+    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, control.first - 1,
+      { end_col = control.last, hl_group = 'AgentKeyboardFocus', priority = 300 })
   end
 end
 function M.refresh_focus()
@@ -938,17 +913,6 @@ function M.focus_cycle(delta)
   index = index and ((index - 1 + delta) % #targets + 1) or (delta > 0 and 1 or #targets)
   api.nvim_set_current_win(targets[index])
   M.refresh_focus()
-end
-function M.focus_toolbar()
-  local state = M.state()
-  if not state or not valid(state.toolbar) then return end
-  api.nvim_set_current_win(state.toolbar)
-end
-function M.focus_navigation()
-  local state = M.state()
-  local target = state and (valid(state.navigation) and state.navigation or state.status)
-  if not valid(target) then return end
-  api.nvim_set_current_win(target)
 end
 function M.focus_move(state, kind, delta)
   local info = state.focus_windows and state.focus_windows[kind]
