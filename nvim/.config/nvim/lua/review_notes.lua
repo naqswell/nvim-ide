@@ -55,6 +55,8 @@ end
 
 function M.label()
   local count = M.state.count or 0
+  if (M.state.pending_batches or 0) > 0 then return ('Notes %d!'):format(count) end
+  if (M.state.changed or 0) > 0 and count > 0 then return ('Notes %d*'):format(count) end
   return count > 0 and ('Notes ' .. count) or 'Notes'
 end
 
@@ -91,9 +93,9 @@ function M.refresh(done)
       M.state.count = #(value.drafts or {})
       M.state.pending_batches = #(value.pending or {})
       M.state.recipient = value.recipient
-      M.state.changed = false
+      M.state.changed = 0
       for _, draft in ipairs(value.drafts or {}) do
-        if draft.changed then M.state.changed = true end
+        if draft.unavailable or draft.changed then M.state.changed = M.state.changed + 1 end
       end
     end
     M.redraw()
@@ -464,11 +466,14 @@ open_form = function(context, initial)
     local current = ui().state()
     if current and current.win and api.nvim_win_is_valid(current.win) then origin = current.win end
   end
-  local excerpt_lines = vim.split(context.excerpt, '\n', { plain = true })
-  if #excerpt_lines > 6 then
-    excerpt_lines = vim.list_slice(excerpt_lines, 1, 6)
-    excerpt_lines[#excerpt_lines + 1] = '…'
+  local raw = vim.split(context.excerpt, '\n', { plain = true })
+  local excerpt_lines = {}
+  local width = #tostring(context.line_end)
+  for index, line in ipairs(raw) do
+    if index > 6 then break end
+    excerpt_lines[#excerpt_lines + 1] = ('%' .. width .. 'd │ %s'):format(context.line_start + index - 1, line)
   end
+  if #raw > 6 then excerpt_lines[#excerpt_lines + 1] = string.rep(' ', width + 3) .. '…' end
   context.excerpt_lines = excerpt_lines
   local mobile = ui().active()
   local width = mobile and vim.o.columns or math.min(84, math.max(30, vim.o.columns - 8))
@@ -486,8 +491,9 @@ open_form = function(context, initial)
     relative = 'editor', row = top, col = col, width = width, height = preview_height,
     border = 'none', style = 'minimal', focusable = false, zindex = 100,
   })
-  vim.wo[preview_win].winbar = (' Note · %s:%d-%d '):format(
-    vim.fn.fnamemodify(context.path, ':t'), context.line_start, context.line_end)
+  local side = context.side == 'old' and 'old side' or (context.side == 'new' and 'new side' or 'file')
+  vim.wo[preview_win].winbar = (' Note · %s:%d-%d · %s '):format(
+    context.path, context.line_start, context.line_end, side)
   vim.wo[preview_win].wrap = false
   vim.wo[preview_win].number = false
   vim.wo[preview_win].signcolumn = 'no'
@@ -503,7 +509,8 @@ open_form = function(context, initial)
     relative = 'editor', row = top + preview_height, col = col, width = width,
     height = text_height, border = 'none', style = 'minimal', zindex = 100,
   })
-  vim.wo[text_win].winbar = ' Comment · ' .. context.revision.label .. ' '
+  vim.wo[text_win].winbar = ' Comment · ' .. context.revision.label
+    .. (mobile and ' ' or ' · Ctrl-S Save ')
   vim.wo[text_win].wrap = true
   vim.wo[text_win].linebreak = true
   vim.wo[text_win].number = false
@@ -567,9 +574,12 @@ function M.save() save_form() end
 local function draft_label(draft)
   local mark = draft.selected and '[x]' or '[ ]'
   local first = (draft.text or ''):match('[^\n]+') or ''
-  local changed = draft.unavailable and ' · Code unavailable'
-    or (draft.changed and ' · Code changed' or '')
-  return ('%s %s:%d-%d · %s%s'):format(mark, draft.path, draft.line_start, draft.line_end, first, changed)
+  local status = ''
+  if draft.unavailable then status = '! '
+  elseif draft.changed then status = '● '
+  elseif draft.status == 'sending' then status = '… ' end
+  return ('%s %s%s:%d-%d · %s'):format(mark, status, draft.path,
+    draft.line_start, draft.line_end, first)
 end
 
 function M.render(data)
@@ -578,7 +588,7 @@ function M.render(data)
   if #(data.pending or {}) > 0 then
     local pending = data.pending[1]
     entries[#entries + 1] = {
-      label = ('Retry delivery · %d note(s)'):format(pending.count or 0),
+      label = ('Retry delivery · %d note(s)'):format(pending.count or 0), icon = '↻',
       action = function()
         run({ 'pln', 'note', 'retry' }, root, '{}', function(code, value, _, stderr)
           if code ~= 0 then feedback('Retry failed: ' .. vim.trim(stderr)); return end
@@ -593,7 +603,7 @@ function M.render(data)
       end,
     }
     entries[#entries + 1] = {
-      label = 'Discard pending batch…',
+      label = 'Discard pending batch…', icon = '×',
       action = function()
         ui().actions({
           { label = 'Discard and keep notes unsent', action = function()
@@ -613,7 +623,7 @@ function M.render(data)
   for _, draft in ipairs(data.drafts or {}) do
     if draft.selected then selected = selected + 1 end
     entries[#entries + 1] = {
-      label = draft_label(draft),
+      label = draft_label(draft), icon = '✎',
       action = function()
         if draft.status ~= 'draft' then
           feedback('This note is in the pending batch; retry or discard it')
@@ -629,10 +639,10 @@ function M.render(data)
     }
   end
   if #(data.drafts or {}) == 0 then
-    entries[#entries + 1] = { label = 'No unsent editor notes', action = function() end }
+    entries[#entries + 1] = { label = 'No unsent editor notes', icon = '✓', action = function() end }
   end
   if not data.recipient then
-    entries[#entries + 1] = { label = 'Choose an agent…', action = function()
+    entries[#entries + 1] = { label = 'Choose an agent…', icon = '✎', action = function()
       require('browser_review').choose_agent(root, feedback, function(ok)
         M.force, M.state.at = true, 0
         if ok then M.list() else M.redraw() end
@@ -640,7 +650,7 @@ function M.render(data)
     end }
   end
   if selected > 0 and #(data.pending or {}) == 0 then
-    entries[#entries + 1] = { label = ('Send %d'):format(selected), action = function()
+    entries[#entries + 1] = { label = ('Send %d'):format(selected), icon = '↗', action = function()
       local ids = {}
       for _, draft in ipairs(data.drafts or {}) do
         if draft.selected then ids[#ids + 1] = draft.id end
@@ -662,8 +672,18 @@ function M.render(data)
         end)
     end }
   end
-  entries[#entries + 1] = { label = 'Close', action = function() end }
-  local title = ('Notes · %d'):format(#(data.drafts or {}))
+  entries[#entries + 1] = { label = 'Close', icon = '×', action = function() end }
+  local changed = 0
+  for _, draft in ipairs(data.drafts or {}) do
+    if draft.changed or draft.unavailable then changed = changed + 1 end
+  end
+  local title
+  if #(data.pending or {}) > 0 then
+    title = ('Notes · pending delivery · %d note(s)'):format(#(data.drafts or {}))
+  else
+    title = ('Notes · %d selected of %d'):format(selected, #(data.drafts or {}))
+    if changed > 0 then title = title .. (' · %d changed'):format(changed) end
+  end
   if data.recipient then
     title = title .. ' · ' .. data.recipient.host .. ' ' .. (data.recipient.session or ''):sub(1, 8)
   else

@@ -645,8 +645,8 @@ function M.tabline()
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
       .. (M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
-      .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@[ ' .. M.review_notes_label() .. ' ]%X ' or '')
-      .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@[ ' .. M.last_turn_label() .. ' ]%X ' or '')
+      .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@[ ' .. responsive.button_label(M.review_notes_label()) .. ' ]%X ' or '')
+      .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@[ ' .. responsive.button_label(M.last_turn_label()) .. ' ]%X ' or '')
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.edit_file@ ' .. responsive.button_label('Edit file') .. ' %X' or '')
       .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' × %X'
   end
@@ -691,8 +691,8 @@ function M.winbar()
     label = ' %<' .. path:gsub('/', ' › '):gsub('%%', '%%%%') .. ' %m'
   end
   return label .. (M.review_notes_available() and
-    ('%@v:lua.AgentUI.review_note@ Note %X' .. '%@v:lua.AgentUI.review_notes@ ' .. M.review_notes_label() .. ' %X') or '')
-    .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@ ' .. M.last_turn_label() .. ' %X' or '')
+    ('%@v:lua.AgentUI.review_note@ ' .. responsive.button_label('Note') .. ' %X' .. '%@v:lua.AgentUI.review_notes@ ' .. responsive.button_label(M.review_notes_label()) .. ' %X') or '')
+    .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@ ' .. responsive.button_label(M.last_turn_label()) .. ' %X' or '')
     .. require('media_preview').controls(buf, win)
     .. (vim.bo[buf].filetype == 'image' and '' or close_label(win))
 end
@@ -1141,7 +1141,7 @@ function M.inline_winbar()
     .. '%@v:lua.AgentUI.diff_stack@[ ' .. (wide and '↕ ' or '') .. 'Stack ]%X '
     .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. M.browser_review_label(not wide) .. ' ]%X ' or '')
     .. (M.inbox_available() and wide and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
-    .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@ ' .. M.review_notes_label() .. ' %X ' or '')
+    .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@ ' .. responsive.button_label(M.review_notes_label()) .. ' %X ' or '')
     .. '%@v:lua.AgentUI.close_inline@%#AgentCloseButton#[ × ]%*%X'
 end
 function M.inline_select(index)

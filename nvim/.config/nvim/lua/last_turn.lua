@@ -156,7 +156,9 @@ local function refresh_desktop(turn)
   if win and api.nvim_win_is_valid(win) then saved = api.nvim_win_call(win, vim.fn.winsaveview) end
   set_buffer(buf, contents(turn))
   if M.open.win and api.nvim_win_is_valid(M.open.win) then
-    vim.wo[M.open.win].winbar = ' Last Turn · ' .. (open_status() or '') .. ' '
+    local running = M.open.status == 'running' or M.open.status == 'stopping'
+    vim.wo[M.open.win].winbar = ' Last Turn ' .. ui().badge(open_status() or '',
+      running and 'running' or (M.open.status == 'completed' and 'completed' or 'muted'))
   end
   if saved and win and api.nvim_win_is_valid(win) then
     api.nvim_win_call(win, function()
@@ -243,9 +245,11 @@ function M.refresh(done, force)
         M.open.turn = opened
         refresh_open()
         local latest = M.state.latest
+        local was_new = M.new_changes
         if latest and latest.id ~= M.open.id and started(latest) > started(opened) then
           M.new_changes = true
         end
+        if not was_new and M.new_changes then feedback('New Last Turn changes are available') end
       end
     end
     M.redraw()
@@ -262,14 +266,21 @@ function M.redraw()
 end
 
 local function last_turn_tabline()
-  local info = M.open
-  local title = ' Changes · Last Turn · ' .. (open_status() or '')
-  local buttons = '%@v:lua.AgentUI.last_turn_files@[ Files ]%X '
-    .. '%@v:lua.AgentUI.last_turn_history@[ History ]%X '
-  if require('review_notes').available() then buttons = buttons .. '%@v:lua.AgentUI.review_notes@[ ' .. require('review_notes').label() .. ' ]%X ' end
-  if M.new_changes then buttons = '%@v:lua.AgentUI.last_turn_new@[ New changes ]%X ' .. buttons end
-  return '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
-    .. '%#BufferLineFill#%=' .. buttons .. '%@v:lua.AgentUI.back@[ Back ]%X ×'
+  local responsive = ui()
+  local running = M.open.status == 'running' or M.open.status == 'stopping'
+  local kind = running and 'running'
+    or (M.open.status == 'completed' and 'completed' or 'muted')
+  local status = responsive.badge(open_status() or '', kind)
+  local buttons = '%@v:lua.AgentUI.last_turn_files@ ' .. responsive.button_label('Files') .. ' %X '
+    .. '%@v:lua.AgentUI.last_turn_history@ ' .. responsive.button_label('History') .. ' %X '
+  if require('review_notes').available() then
+    buttons = buttons .. '%@v:lua.AgentUI.review_notes@ ' .. require('review_notes').label() .. ' %X '
+  end
+  if M.new_changes then
+    buttons = '%@v:lua.AgentUI.last_turn_new@ ' .. responsive.badge('New changes', 'new_changes') .. ' ' .. buttons
+  end
+  return '%#BufferLineBufferSelected# %< Changes · Last Turn ' .. status
+    .. '%#BufferLineFill#%=' .. buttons .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' %X'
 end
 
 function M.tabline() if M.open and not M.open.mobile and M.open.tab == api.nvim_get_current_tabpage() then return last_turn_tabline() end end
@@ -301,7 +312,9 @@ function M.desktop_open(turn)
   vim.wo[M.open.win].relativenumber = false
   vim.wo[M.open.win].wrap = false
   vim.wo[M.open.win].signcolumn = 'no'
-  vim.wo[M.open.win].winbar = ' Last Turn · ' .. (open_status() or '') .. ' '
+  local running = M.open.status == 'running' or M.open.status == 'stopping'
+    vim.wo[M.open.win].winbar = ' Last Turn ' .. ui().badge(open_status() or '',
+      running and 'running' or (M.open.status == 'completed' and 'completed' or 'muted'))
   M.open.win = api.nvim_get_current_win()
   vim.keymap.set('n', 'q', M.close, { buffer = M.open.buf, desc = 'Close Last Turn' })
   vim.keymap.set('n', '<Esc>', M.close, { buffer = M.open.buf, desc = 'Close Last Turn' })
@@ -377,9 +390,12 @@ function M.files()
   if not turn then return end
   local entries = {}
   for _, file in ipairs(turn.files or {}) do
+    local status = file.status or ''
+    local icon = status:find('A') and '＋' or status:find('D') and '×' or '●'
     entries[#entries + 1] = {
-      label = ('%s %s +%s -%s'):format(file.status or '', file.path or '',
+      label = ('%s %s  +%s −%s'):format(icon, file.path or '',
         tostring(file.additions or 0), tostring(file.deletions or 0)),
+      icon = icon,
       action = function() jump_to_file(file.path) end,
     }
   end
@@ -479,10 +495,12 @@ function M.history()
     local entries = {}
     for _, turn in ipairs(value.iterations or {}) do
       local status = turn.status
-      local label = ('%s · %s · %s · %d file(s)'):format(
-        status, (turn.harness or ''):gsub('^%l', string.upper),
+      local icon = status == 'completed' and '✓' or status == 'running' and '●'
+        or status == 'interrupted' and '■' or status == 'failed' and '×' or '?'
+      local label = ('%s %s · %s · %s · %d file(s)'):format(
+        icon, status, (turn.harness or ''):gsub('^%l', string.upper),
         (turn.id or ''):sub(1, 8), #(turn.files or {}))
-      entries[#entries + 1] = { label = label, action = function() M.open_iteration(turn) end }
+      entries[#entries + 1] = { label = label, icon = icon, action = function() M.open_iteration(turn) end }
     end
     if #entries == 0 then entries[#entries + 1] = { label = 'No captured iterations', action = function() end } end
     ui().actions(entries, 'Last Turn history', function() M.open_latest() end)

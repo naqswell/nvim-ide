@@ -23,15 +23,50 @@ local icons = {
   ['Stage hunk at editor cursor'] = '+', ['Blame line'] = '↶',
   ['Show toolbar'] = '▦', ['Hide toolbar'] = '▦', Hide = '▦',
   Auto = '↔', Mobile = '▯', Desktop = '▣',
+  Note = '✎', Notes = '✎', ['Add note'] = '✎', ['Last Turn'] = '◷', Files = '≡',
+  History = '↶', ['Last Turn history'] = '↶', ['Last Turn files'] = '≡',
+  Running = '●', ['New changes'] = '!', New = '!', Pending = '!', Completed = '✓',
+  Interrupted = '■', Failed = '×', Incomplete = '?',
 }
 function M.icon(label)
-  return icons[label] or (label:match('^Next %d') and '›')
+  return icons[label] or (label:match('^Notes') and '✎')
+    or (label:match('^Last Turn') and '◷')
+    or (label:match('^New changes') and '!')
+    or (label:match('^Running') and '●')
+    or (label:match('^Next %d') and '›')
     or (label:match('^PDF: Previous') and '‹') or (label:match('^PDF: Next') and '›')
     or (label:match('^Markdown:') and '▧') or icons[label:gsub(' ✓$', '')]
 end
 function M.button_label(label)
   local icon = M.icon(label)
   return icon and (icon .. ' ' .. label) or label
+end
+
+local badge_groups = {
+  running = 'TesseraRunning',
+  pending = 'TesseraPending',
+  changed = 'TesseraChanged',
+  new_changes = 'TesseraNewChanges',
+  completed = 'TesseraCompleted',
+  muted = 'TesseraMuted',
+}
+
+function M.badge(text, kind)
+  local group = badge_groups[kind] or badge_groups.muted
+  return '%#' .. group .. '# ' .. text .. ' %*'
+end
+
+local function define_highlights()
+  for name, link in pairs({
+    TesseraRunning = 'DiagnosticInfo',
+    TesseraPending = 'DiagnosticWarn',
+    TesseraChanged = 'DiagnosticWarn',
+    TesseraNewChanges = 'DiagnosticWarn',
+    TesseraCompleted = 'DiagnosticOk',
+    TesseraMuted = 'Comment',
+  }) do
+    pcall(api.nvim_set_hl, 0, name, { link = link, default = true })
+  end
 end
 
 local function stop_input()
@@ -1259,6 +1294,7 @@ end
 function M.setup(agent_ui)
   ui = agent_ui
   _G.AgentLayout = M
+  define_highlights()
   if M.mode ~= 'auto' and M.mode ~= 'mobile' and M.mode ~= 'desktop' then M.mode = 'auto' end
   api.nvim_create_user_command('UIMode', function(args)
     if args.args == '' then vim.notify(M.mode .. ' (' .. (M.mobile and 'mobile' or 'desktop') .. ')')

@@ -76,10 +76,14 @@ local ok, err = pcall(function()
     end
     lua("AgentLayout.menu('general')")
     wait('return AgentLayout.popup~=nil')
-    assert(lua([[local found=false;local branch=false;for _,e in ipairs(AgentLayout.popup.entries) do
-      if e.action==AgentUI.compare_branches then branch=true end
-      if e.action==AgentUI.review_inbox then assert(e.label=='Inbox');found=true end
-    end;return found and branch]]), 'Missing compact agent or branch action')
+    assert(lua([[local found=false;local branch=false;local note=false;local notes=false;local lastturn=false
+      for _,e in ipairs(AgentLayout.popup.entries) do
+        if e.action==AgentUI.compare_branches then branch=true end
+        if e.action==AgentUI.review_inbox then assert(e.label=='Inbox');found=true end
+        if e.action==AgentUI.review_note then note=true end
+        if e.action==AgentUI.review_notes then notes=true end
+        if e.action==AgentUI.last_turn then lastturn=true end
+      end;return found and branch and note and notes and lastturn]]), 'Missing compact review actions')
     lua('AgentLayout.dismiss(false)')
   end
   lua("vim.env.TESSERA_NVIM_REVIEW='none';AgentUI.refresh_browser_review()")
