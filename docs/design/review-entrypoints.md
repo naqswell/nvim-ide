@@ -77,8 +77,8 @@ often in More rather than on the first toolbar row.
 - 24 columns: **Review**, **Notes N**, **More**.
 - 32/40 columns: **Files**, **Review**, **Notes N**, **More**.
 - Inbox stays in More. Last Turn keeps its name and shows its running state as a
-  badge; its toolbar exposes **Scope**, so switching to uncommitted or another
-  comparison does not require a hidden fallback.
+  badge; its toolbar exposes **Scope**, which opens the same Changes list with
+  Last Turn, Unpushed, Uncommitted, Working, Staged, Branch and Commits.
 - Notes opens with **Send N** at the top, then drafts; pending delivery is a
   separate prominent block.
 - No Mode/Commits detour for the default review path; those actions live in
@@ -95,7 +95,7 @@ often in More rather than on the first toolbar row.
 
 ## Accepted decisions (2026-12-09, three UX reviews)
 
-- **Review from an ordinary file prefers Last Turn, then Unpushed, then Uncommitted.** If a current or latest captured turn exists for this worktree, Review opens that Last Turn view with its status and a direct **Scope** action. Otherwise it compares against the merge-base with the branch upstream, including local commits and pending changes. Without an upstream it falls back to all uncommitted changes and says so. An explicit comparison selected in Changes is never overridden. **Review unpushed** is also available directly from More → General, the desktop Git menu and `:ReviewUnpushed`. The title always names the scope, so this is a visible default rather than a silent substitution or recency guess.
+- **Review from an ordinary file prefers Last Turn, then Unpushed, then Uncommitted.** If a current or latest captured turn exists for this worktree, Review opens that Last Turn view with its status and a direct **Scope** action. Otherwise it compares against the merge-base with the branch upstream, including local commits and pending changes. Without an upstream it falls back to all uncommitted changes and says so. An explicit comparison selected in Changes is never overridden. **Unpushed** is a peer of **Last Turn** in the Changes scope picker; it is not duplicated in More or the desktop Git menu. `:ReviewUnpushed` remains a command shortcut. The title always names the scope, so this is a visible default rather than a silent substitution or recency guess.
 - **An unusable scope explains itself.** If the user chooses Unpushed without an upstream, Last Turn without a captured turn, Staged with nothing staged, or another empty range, Review opens a sheet that states why nothing can be compared and offers one relevant next action plus Close. It does not show a misleading empty diff or silently swap ranges.
 - **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Cancelling with text asks before discarding it. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
 - **Phone toolbar packing.** At 24 columns the first row is `Review Notes N More`; at 32/40 columns it is `Files Review Notes N More`. Inbox moves to More, and Mode/Branch/Staged stay in More rather than consuming the default review path.

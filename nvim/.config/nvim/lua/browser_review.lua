@@ -71,7 +71,7 @@ function M.choose_agent(root, feedback, done, force)
   end)
 end
 
-local function resolve_unpushed(root, callback)
+function M.resolve_unpushed(root, callback)
   local function merge_base(ref)
     local ok = pcall(vim.system, { 'git', '-C', root, 'merge-base', 'HEAD', ref },
       { text = true, timeout = 5000 }, vim.schedule_wrap(function(result)
@@ -203,8 +203,8 @@ function M.open(root, revisions, feedback, opts)
   if not capturing then M.running[key] = nil; feedback('Cannot capture comparison: ' .. tostring(capture_error)) end
   end
   local function resolve_scope()
-    if revisions[1] ~= 'unpushed' then capture_comparison(); return end
-    resolve_unpushed(root, function(base, ref)
+    if revisions[1] ~= 'unpushed' or revisions[2] then capture_comparison(); return end
+    M.resolve_unpushed(root, function(base, ref)
       if not base then
         if opts and opts.fallback then
           feedback(ref)
@@ -232,8 +232,8 @@ end
 
 vim.api.nvim_create_user_command('BrowserReviewResult', M.show_result, {})
 vim.api.nvim_create_user_command('ReviewUnpushed', function()
-  local root = AgentUI and AgentUI.project_root() or vim.fn.getcwd()
-  M.open(root, { 'unpushed' }, vim.notify)
+  if AgentUI then AgentUI.unpushed(); return end
+  M.open(vim.fn.getcwd(), { 'unpushed' }, vim.notify)
 end, {})
 vim.api.nvim_create_user_command('ReviewAgent', function()
   local root = AgentUI and AgentUI.project_root() or vim.fn.getcwd()

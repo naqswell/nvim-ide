@@ -67,7 +67,7 @@ local ok, err = pcall(function()
   wait('return next(require("browser_review").running)==nil')
 
   clear_log()
-  lua('AgentUI.review_unpushed()')
+  lua('AgentUI.unpushed()')
   args = wait_review()
   assert(vim.tbl_contains(args, 'since-base'), vim.inspect(args))
   wait('return next(require("browser_review").running)==nil')
@@ -82,7 +82,7 @@ local ok, err = pcall(function()
   wait('return next(require("browser_review").running)==nil')
 
   -- An explicit choice explains that unpushed has no upstream.
-  lua('AgentUI.review_unpushed()')
+  lua('AgentUI.unpushed()')
   wait([[local s=require('review_welcome').state
     return s and table.concat(vim.api.nvim_buf_get_lines(s.body_buf,0,-1,false),'\n'):find('no upstream',1,true)~=nil]])
   lua('require("review_welcome").close()')

@@ -919,22 +919,26 @@ function M.restore_review(state)
 end
 function M.diff() if responsive.active() then responsive.git('working') else review('working') end end
 function M.staged() if responsive.active() then responsive.git('staged') else review('staged') end end
--- All comparisons stay in Changes; reuse the existing mouse/phone picker.
+function M.uncommitted()
+  local root = M.project_root()
+  require('browser_review').open(root, { 'uncommitted' }, M.feedback)
+end
+function M.unpushed()
+  local root = M.project_root()
+  require('browser_review').open(root, { 'unpushed' }, M.feedback)
+end
+-- All review scopes stay in Changes; Last Turn and Unpushed are explicit peers.
 function M.change_mode()
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
-  local entries = {
-    { label = 'Working', action = M.diff },
-    { label = 'Staged', action = M.staged },
-    { label = 'Branch', action = M.compare_branches },
-    { label = 'Commits', action = M.commits },
-  }
-  if M.browser_review_available() then
-    entries[#entries + 1] = { label = 'Review unpushed', action = M.review_unpushed }
-  end
-  if M.last_turn_available() then
-    entries[#entries + 1] = { label = M.last_turn_label(), action = M.last_turn }
-    entries[#entries + 1] = { label = 'Last Turn history', action = M.last_turn_history }
-  end
+  local entries = {}
+  if M.last_turn_available() then entries[#entries + 1] = { label = M.last_turn_label(), action = M.last_turn } end
+  entries[#entries + 1] = { label = 'Unpushed', action = M.unpushed }
+  entries[#entries + 1] = { label = 'Uncommitted', action = M.uncommitted }
+  entries[#entries + 1] = { label = 'Working', action = M.diff }
+  entries[#entries + 1] = { label = 'Staged', action = M.staged }
+  entries[#entries + 1] = { label = 'Branch', action = M.compare_branches }
+  entries[#entries + 1] = { label = 'Commits', action = M.commits }
+  if M.last_turn_available() then entries[#entries + 1] = { label = 'Last Turn history', action = M.last_turn_history } end
   responsive.actions(entries, 'Changes', M.more)
 end
 function M.commits(offset, root, tip)
@@ -1048,10 +1052,6 @@ function M.browser_review()
   end
   require('browser_review').open(root, revisions, M.feedback,
     revisions[1] == 'unpushed' and { fallback = true } or nil)
-end
-function M.review_unpushed()
-  local root = M.project_root()
-  require('browser_review').open(root, { 'unpushed' }, M.feedback)
 end
 function M.compare_branches()
   local root = M.project_root()
@@ -1392,7 +1392,6 @@ function M.build_menu()
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then
     add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()')
-    add('Git', 'Review unpushed', 'AgentUI.review_unpushed()')
   end
   if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then
