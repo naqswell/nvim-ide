@@ -669,6 +669,24 @@ local function draft_label(draft)
     draft.line_start, draft.line_end, first)
 end
 
+local function send_ids(ids, root)
+  run({ 'pln', 'note', 'send' }, root, vim.json.encode({ ids = ids }),
+    function(code, value, _, stderr)
+      if code ~= 0 then feedback('Send failed: ' .. vim.trim(stderr)); return end
+      if value and value.status == 'accepted' then
+        feedback('Feedback sent to the assigned agent')
+      elseif value and value.status == 'pending' then
+        feedback('An earlier batch is awaiting confirmation; retry it first')
+      elseif value and value.status == 'unconfirmed' then
+        feedback('Delivery not confirmed; the saved receipt is retained')
+      else
+        feedback((value and value.message) or 'Nothing was sent')
+      end
+      M.force, M.state.at = true, 0
+      M.list()
+    end)
+end
+
 function M.render(data)
   local entries = {}
   local root = data.worktree or M.worktree()
@@ -737,27 +755,13 @@ function M.render(data)
     end }
   end
   if selected > 0 and #(data.pending or {}) == 0 then
-    entries[#entries + 1] = { label = ('Send %d'):format(selected), icon = '↗', action = function()
+    table.insert(entries, 1, { label = ('Send %d'):format(selected), icon = '↗', action = function()
       local ids = {}
       for _, draft in ipairs(data.drafts or {}) do
         if draft.selected then ids[#ids + 1] = draft.id end
       end
-      run({ 'pln', 'note', 'send' }, root,
-        vim.json.encode({ ids = ids }), function(code, value, _, stderr)
-          if code ~= 0 then feedback('Send failed: ' .. vim.trim(stderr)); return end
-          if value and value.status == 'accepted' then
-            feedback('Feedback sent to the assigned agent')
-          elseif value and value.status == 'pending' then
-            feedback('An earlier batch is awaiting confirmation; retry it first')
-          elseif value and value.status == 'unconfirmed' then
-            feedback('Delivery not confirmed; the saved receipt is retained')
-          else
-            feedback((value and value.message) or 'Nothing was sent')
-          end
-          M.force, M.state.at = true, 0
-          M.list()
-        end)
-    end }
+      send_ids(ids, root)
+    end })
   end
   entries[#entries + 1] = { label = 'Close', icon = '×', action = function() end }
   local changed = 0
@@ -777,6 +781,32 @@ function M.render(data)
     title = title .. ' · no agent assigned'
   end
   ui().actions(entries, title, nil, nil, nil, function() M.redraw() end)
+end
+
+function M.send_selected()
+  if not M.available() then feedback('Install Tessera Review to send editor notes'); return end
+  local root = M.worktree()
+  run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, value, _, stderr)
+    if code ~= 0 or not value then feedback('Cannot inspect notes: ' .. vim.trim(stderr)); return end
+    value = normalize(value)
+    if #(value.pending or {}) > 0 then
+      feedback('A batch is awaiting delivery confirmation; retry or discard it in Notes')
+      M.list()
+      return
+    end
+    local ids = {}
+    for _, draft in ipairs(value.drafts or {}) do
+      if draft.selected and draft.status == 'draft' then ids[#ids + 1] = draft.id end
+    end
+    if #ids == 0 then feedback('No selected unsent editor notes'); return end
+    local target = value.recipient and (value.recipient.host .. ' ' .. (value.recipient.session or ''):sub(1, 8))
+      or 'no assigned agent'
+    ui().actions({
+      { label = ('Send %d to %s'):format(#ids, target), icon = '↗', action = function() send_ids(ids, root) end },
+      { label = 'Review notes', icon = '✎', action = function() M.list() end },
+      { label = 'Cancel', icon = '×', action = function() end },
+    }, ('Send %d editor note(s)?'):format(#ids), function() M.list() end)
+  end)
 end
 
 function M.list()
@@ -799,9 +829,11 @@ function M.setup()
     M.compose(false, nil, args.range > 0 and { args.line1, args.line2 } or nil)
   end, { range = true })
   vim.api.nvim_create_user_command('ReviewNotes', M.list, {})
+  vim.api.nvim_create_user_command('ReviewSend', M.send_selected, {})
   vim.keymap.set({ 'n', 'x' }, '<leader>nc', function() M.compose(vim.fn.mode() == 'v' or vim.fn.mode() == 'V' or vim.fn.mode() == '\22') end,
     { desc = 'Add review note' })
   vim.keymap.set('n', '<leader>nn', M.list, { desc = 'Review notes' })
+  vim.keymap.set('n', '<leader>nS', M.send_selected, { desc = 'Send selected review notes' })
   vim.api.nvim_create_autocmd('VimResized', { callback = function() if M.form then M.relayout() end end })
 end
 

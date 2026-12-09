@@ -690,7 +690,9 @@ function M.winbar()
     local path = name == '' and 'Untitled' or (vim.fs.relpath(M.workspace_root or vim.fn.getcwd(), name) or vim.fn.fnamemodify(name, ':~'))
     label = ' %<' .. path:gsub('/', ' › '):gsub('%%', '%%%%') .. ' %m'
   end
-  return label .. (M.review_notes_available() and
+  return label .. (M.browser_review_available() and vim.o.columns > 100
+    and '%@v:lua.AgentUI.browser_review@ ' .. responsive.button_label(M.browser_review_label()) .. ' %X' or '')
+    .. (M.review_notes_available() and
     ('%@v:lua.AgentUI.review_note@ ' .. responsive.button_label('Note') .. ' %X' .. '%@v:lua.AgentUI.review_notes@ ' .. responsive.button_label(M.review_notes_label()) .. ' %X') or '')
     .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@ ' .. responsive.button_label(M.last_turn_label()) .. ' %X' or '')
     .. require('media_preview').controls(buf, win)
@@ -1022,6 +1024,7 @@ end
 function M.review_inbox() vim.cmd('ReviewInbox') end
 function M.review_note() require('review_notes').compose(vim.fn.mode():find('^[vV\22]') ~= nil) end
 function M.review_notes() require('review_notes').list() end
+function M.review_send() require('review_notes').send_selected() end
 function M.review_notes_label() return require('review_notes').label() end
 function M.review_notes_available() return require('review_notes').available() end
 function M.last_turn() require('last_turn').open_latest() end
@@ -1355,6 +1358,7 @@ function M.build_menu()
   if M.review_notes_available() then
     add('General', 'Add note', 'AgentUI.review_note()')
     add('General', M.review_notes_label(), 'AgentUI.review_notes()')
+    add('General', 'Send notes', 'AgentUI.review_send()')
   end
   if M.last_turn_available() then
     add('General', M.last_turn_label(), 'AgentUI.last_turn()')

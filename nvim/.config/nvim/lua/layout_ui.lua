@@ -529,6 +529,7 @@ function M.menu(section)
     if ui.review_notes_available() then
       add('Add note', ui.review_note)
       add(ui.review_notes_label(), ui.review_notes)
+      add('Send notes', ui.review_send)
     end
     add('Changes', ui.diff)
     add('Compare branches', ui.compare_branches)
