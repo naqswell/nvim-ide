@@ -99,8 +99,10 @@ end
 local ok, err = pcall(function()
   rpc('nvim_ui_attach', 220, 45, { rgb = true })
   lua('AgentUI.open_file(...,true)', root .. '/sample.txt')
-  -- Execute the desktop menu entry, then select the branch with a real mouse click.
-  lua([[AgentUI.build_menu(); vim.cmd('emenu AgentMenu.Compare\\ branches')]])
+  -- Open the explicit Review scope, then select the branch with a real mouse click.
+  lua('AgentUI.change_mode()')
+  wait("return AgentLayout.popup and AgentLayout.popup.title=='Review scope'")
+  choose('Branch · editor')
   wait("return AgentLayout.popup and AgentLayout.popup.title=='Compare feature with branch'")
   assert(lua([[local labels={}; for _,e in ipairs(AgentLayout.popup.entries) do labels[e.label]=true end
     return labels['main · local'] and labels['origin/main · remote'] and not labels['feature · local']

@@ -719,7 +719,7 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
     sort = { fields = { 'idx' } },
     layout = { hidden = { 'input', 'preview' }, layout = {
       box = 'vertical', width = layout_menu and math.min(vim.o.columns, 40) or 0,
-      max_width = layout_menu and 40 or 64, min_width = 0,
+      max_width = layout_menu and 40 or 64, min_width = math.min(48, vim.o.columns),
       row = layout_menu and math.max(0, vim.o.lines - vim.o.cmdheight - 1 - header_height - #items) or 0,
       col = layout_menu and math.max(0, vim.o.columns - 40) or nil, border = 'none',
       height = function() return header_height + math.min(#items, math.max(card_height,

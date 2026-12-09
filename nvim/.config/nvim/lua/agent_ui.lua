@@ -946,7 +946,7 @@ function M.change_mode()
   entries[#entries + 1] = { label = 'Branch · editor', action = M.compare_branches }
   entries[#entries + 1] = { label = 'Commits · editor', action = M.commits }
   if M.last_turn_available() then entries[#entries + 1] = { label = 'Last Turn history · editor', action = M.last_turn_history } end
-  responsive.actions(entries, 'Review scope', M.more)
+  responsive.actions(entries, 'Review scope')
 end
 function M.commits(offset, root, tip)
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
@@ -1083,7 +1083,7 @@ function M.compare_branches()
         end
       end
       if #entries == 0 then M.feedback('No other branches to compare'); return end
-      responsive.actions(entries, 'Compare ' .. current .. ' with branch', M.more)
+      responsive.actions(entries, 'Compare ' .. current .. ' with branch', M.change_mode)
     end))
 end
 function M.edit_file()
@@ -1381,22 +1381,10 @@ function M.build_menu()
     add('General', M.review_notes_label(), 'AgentUI.review_notes()')
     add('General', 'Send notes', 'AgentUI.review_send()')
   end
-  if M.last_turn_available() then
-    add('General', M.last_turn_label(), 'AgentUI.last_turn()')
-    add('General', 'Last Turn history', 'AgentUI.last_turn_history()')
-    if require('last_turn').is_current() then add('General', 'Last Turn files', 'AgentUI.last_turn_files()') end
-  end
   add('General', 'Layout', 'AgentLayout.layout_menu()')
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
-  add('Git', 'Review scope', 'AgentUI.change_mode()')
-  add('Git', 'Commits', 'AgentUI.commits()')
-  if M.last_turn_available() then
-    add('Git', M.last_turn_label(), 'AgentUI.last_turn()')
-    add('Git', 'Last Turn history', 'AgentUI.last_turn_history()')
-  end
-  add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then
     add('Git', 'Review · web', 'AgentUI.browser_review()')
   end
