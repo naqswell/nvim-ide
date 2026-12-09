@@ -66,7 +66,7 @@ often in More rather than on the first toolbar row.
   `Uncommitted` or Close.
 - Explicit `Working` remains the narrower unstaged-only comparison inside
   Changes. A comparison selected there is never overridden.
-- Nothing is substituted silently: the visible title always names the scope.
+- Nothing is substituted silently: the visible title always names the scope. Scope entries carry an explicit **· nvim** or **· Plannotator** suffix, and the browser action is named **Review in Plannotator**, so the surface is visible before selection.
 - If the chosen comparison has no changes, Review opens the **Review Welcome**
   sheet with a scope-specific reason instead of disappearing. The same
   explanation sheet appears for an unavailable `Last Turn` and any other empty

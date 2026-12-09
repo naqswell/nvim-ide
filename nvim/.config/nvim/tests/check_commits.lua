@@ -40,7 +40,7 @@ local function wait(code, ...)
   assert(vim.wait(7000, function() local v = lua(code, unpack(args)); return v ~= vim.NIL and v end, 20), code)
 end
 local function choose(label)
-  wait('return AgentLayout.popup and AgentLayout.popup.title==...', label == 'Commits' and 'Changes' or 'Commits')
+  wait('return AgentLayout.popup and AgentLayout.popup.title==...', label == 'Commits' and 'Review scope' or 'Commits')
   lua([[local label=...; local p=AgentLayout.popup
     for i,e in ipairs(p.entries) do if e.label==label or e.label:sub(1,#label)==label then
       AgentLayout.select_menu((i-1)*p.card_height+1);return end end
@@ -78,7 +78,7 @@ local ok, err = pcall(function()
   choose(head:sub(1,7))
   wait("local v=require('diffview.lib').get_current_view();return v and v.nulled")
   lua('AgentUI.change_mode()')
-  wait("return AgentLayout.popup and AgentLayout.popup.title=='Changes'")
+  wait("return AgentLayout.popup and AgentLayout.popup.title=='Review scope'")
   lua('AgentLayout.dismiss(false)')
   open_commit(merge)
   wait("local v=require('diffview.lib').get_current_view();return v and v.right.commit==... and v.cur_entry and v.cur_layout.b:is_file_open()", merge)

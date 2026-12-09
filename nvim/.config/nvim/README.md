@@ -142,7 +142,7 @@ Clipboard permissions and OSC 52 support depend on the client.
 
 ## Changes and branch comparison
 
-Changes opens working-tree changes. Use **Scope → Last Turn / Unpushed / Uncommitted / Working / Staged / Branch / Commits** to switch comparisons within Changes. On phones, the same list is under **More → Review scope**; More → General groups navigation, Review, Notes and tools instead of repeating each scope.
+Changes opens working-tree changes. Use **Scope → Last Turn / Unpushed / Uncommitted / Working / Staged / Branch / Commits** to switch comparisons within Changes. Entries ending in **· nvim** open in Neovim; entries ending in **· Plannotator** open stock Plannotator. The browser action is named **Review in Plannotator**. On phones, the same list is under **More → Review scope**; More → General groups navigation, Review, Notes and tools instead of repeating each scope.
 Git versions are read-only; editing the working file is a separate action.
 
 From Neovim:

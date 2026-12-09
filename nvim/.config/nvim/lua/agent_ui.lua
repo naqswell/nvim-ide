@@ -931,15 +931,15 @@ end
 function M.change_mode()
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
   local entries = {}
-  if M.last_turn_available() then entries[#entries + 1] = { label = M.last_turn_label(), action = M.last_turn } end
-  entries[#entries + 1] = { label = 'Unpushed', action = M.unpushed }
-  entries[#entries + 1] = { label = 'Uncommitted', action = M.uncommitted }
-  entries[#entries + 1] = { label = 'Working', action = M.diff }
-  entries[#entries + 1] = { label = 'Staged', action = M.staged }
-  entries[#entries + 1] = { label = 'Branch', action = M.compare_branches }
-  entries[#entries + 1] = { label = 'Commits', action = M.commits }
-  if M.last_turn_available() then entries[#entries + 1] = { label = 'Last Turn history', action = M.last_turn_history } end
-  responsive.actions(entries, 'Changes', M.more)
+  if M.last_turn_available() then entries[#entries + 1] = { label = M.last_turn_label() .. ' · nvim', action = M.last_turn } end
+  entries[#entries + 1] = { label = 'Unpushed · Plannotator', action = M.unpushed }
+  entries[#entries + 1] = { label = 'Uncommitted · Plannotator', action = M.uncommitted }
+  entries[#entries + 1] = { label = 'Working · nvim', action = M.diff }
+  entries[#entries + 1] = { label = 'Staged · nvim', action = M.staged }
+  entries[#entries + 1] = { label = 'Branch · nvim', action = M.compare_branches }
+  entries[#entries + 1] = { label = 'Commits · nvim', action = M.commits }
+  if M.last_turn_available() then entries[#entries + 1] = { label = 'Last Turn history · nvim', action = M.last_turn_history } end
+  responsive.actions(entries, 'Review scope', M.more)
 end
 function M.commits(offset, root, tip)
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
@@ -986,8 +986,8 @@ function M.commits(offset, root, tip)
   end))
 end
 function M.browser_review_label(compact)
-  if compact and require('browser_review').provider() == 'plannotator' then return 'Review' end
-  return require('browser_review').label()
+  if compact then return 'Review' end
+  return require('browser_review').provider() == 'plannotator' and 'Plannotator' or require('browser_review').label()
 end
 function M.browser_review_context()
   local current = view()
@@ -1391,7 +1391,7 @@ function M.build_menu()
   end
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then
-    add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()')
+    add('Git', 'Review in Plannotator', 'AgentUI.browser_review()')
   end
   if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then

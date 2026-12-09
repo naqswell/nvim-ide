@@ -40,7 +40,7 @@ local ok, err = pcall(function()
   lua('AgentUI.diff()')
   wait("local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_layout.b:is_file_open()")
   wait('return AgentUI.browser_review_available()')
-  assert(lua('return AgentUI.browser_review_label()') == 'Review')
+  assert(lua('return AgentUI.browser_review_label()') == 'Plannotator')
   assert(lua([[return AgentUI.tabline():find('AgentUI.review_inbox',1,true)~=nil]]), 'Inbox missing from desktop review bar')
   lua('AgentUI.browser_review()')
   assert(lua('return review_call[2][1]') == 'working')
@@ -84,7 +84,7 @@ local ok, err = pcall(function()
     assert(lua([[local found=false;local note=false;local notes=false;local mode=false
       for _,e in ipairs(AgentLayout.popup.entries) do
         if e.action==AgentUI.change_mode then mode=true end
-        if e.action==AgentUI.review_inbox then assert(e.label=='Inbox');found=true end
+        if e.action==AgentUI.review_inbox then assert(e.label:match('^Inbox'));found=true end
         if e.action==AgentUI.review_note then note=true end
         if e.action==AgentUI.review_notes then notes=true end
       end;return found and mode and note and notes]]), 'Missing compact review actions')

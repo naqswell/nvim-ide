@@ -30,7 +30,8 @@ local icons = {
   Interrupted = '■', Failed = '×', Incomplete = '?',
 }
 function M.icon(label)
-  return icons[label] or (label:match('^Notes') and '✎')
+  return icons[label] or (label:match('Plannotator') and '↗')
+    or (label:match('· nvim') and '⑂') or (label:match('^Notes') and '✎')
     or (label:match('^Open files') and '▤') or (label:match('^Send notes') and '↗')
     or (label:match('^Last Turn') and '◷')
     or (label:match('^New changes') and '!')
@@ -521,15 +522,15 @@ function M.menu(section)
     title = 'General actions'
     if state.kind ~= 'editor' and state.kind ~= 'files' and M.chrome(state).navigation == 0 then add('Editor', ui.editor) end
     add('Open files (' .. M.file_count() .. ')', function() M.buffers(function() M.menu('general') end) end)
-    add('Changes', ui.diff)
+    add('Changes · nvim', ui.diff)
     add('Review scope', ui.change_mode)
-    if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
+    if ui.browser_review_available() then add('Review in Plannotator', ui.browser_review) end
     if ui.review_notes_available() then
       add('Add note', ui.review_note)
       add(ui.review_notes_label(), ui.review_notes)
       add('Send notes', ui.review_send)
     end
-    if require('browser_review').provider() == 'plannotator' then add('Inbox', ui.review_inbox) end
+    if require('browser_review').provider() == 'plannotator' then add('Inbox · Plannotator', ui.review_inbox) end
     add('Find file', ui.find)
     add('Files', ui.files)
     add('Search project', ui.search)
