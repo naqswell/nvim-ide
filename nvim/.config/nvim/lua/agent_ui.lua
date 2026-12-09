@@ -144,7 +144,7 @@ function M.show_tree()
 end
 
 local activity = {
-  { '▤', 'files', 'Files' }, { '⌕', 'search', 'Search' }, { '⑂', 'diff', 'Changes' }, { '↗', 'browser_review', 'Plannotator' },
+  { '▤', 'files', 'Files' }, { '⌕', 'search', 'Search' }, { '⑂', 'diff', 'Changes' },
   { '✉', 'review_inbox', 'Inbox' },
   { '>_', 'terminal', 'Terminal' }, { '$', 'usage', 'Usage' }, { '⋯', 'more', 'More' },
 }

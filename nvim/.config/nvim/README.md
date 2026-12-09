@@ -5,7 +5,7 @@ Launch a project with `nvim /path/to/project`.
 
 ## Desktop layout
 
-The left activity bar contains Files, Search, Changes, browser review, Terminal, Usage, and More.
+The left activity bar contains Files, Search, Changes, Inbox, Terminal, Usage, and More. Review lives in the file/Changes bar and in More, not as a duplicate rail entry.
 Explorer sits beside it, file tabs sit above the editor, and the terminal docks below the editor.
 Drag panel borders to resize them.
 
@@ -204,7 +204,7 @@ Use `:cd /path/to/repository` to select a project when starting from a file outs
 
 ## Browser review: Plannotator
 
-Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop action is **Review**; **Inbox** stays visible beside Review and opens the worktree discussion. On the phone, Inbox moves to More so the first row stays readable: 24 columns show **Review**, **Notes N**, **More**; 32/40 columns add **Files**.
+Select the optional provider during setup: `--browser-review none|plannotator`. Plannotator requires the independent Tessera Review command (`pln`). The primary desktop action is **Review** in the file/Changes bar; **Inbox** stays in the activity bar and opens the worktree discussion. On the phone, Inbox moves to More so the first row stays readable: 24 columns show **Review**, **Notes N**, **More**; 32/40 columns add **Files**.
 
 Save files, choose the intended comparison, then press **Review**. On an ordinary file, Review opens the explicit **Review scope** list instead of guessing a range or opening Plannotator immediately. `Last Turn · editor` is first, then `Unpushed · web` (local commits plus staged, unstaged and untracked work not on upstream from `merge-base HEAD @{upstream}` or `@{push}`), `Uncommitted · web`, and the native `Working · editor`, `Staged · editor`, `Branch · editor` and `Commits · editor` ranges. Inside an explicit Changes range, Review opens Plannotator for that exact range. An explicit comparison selected in Changes is never overridden. If Unpushed has no upstream, Last Turn has no captured turn, or another range is empty, Review opens a sheet explaining why and offering one relevant next action plus Close. If the remembered agent is disconnected, Review opens **Assigned agent not connected** with **Inspect only** and **Cancel** instead of launching a failing `pln`. Working remains the narrower native unstaged comparison including untracked files. Staged, base-to-HEAD and the last HEAD commit also use native Git-backed modes. No branch name is assumed, and capture does not change Git state. Repeated clicks on an active comparison are refused. Close it before opening another capture; survival after editor closure is not certified.
 
