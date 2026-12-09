@@ -76,14 +76,19 @@ often in More rather than on the first toolbar row.
 - Do not infer a recipient from focus or recency.
 - Do not replace Changes; it remains the comparison picker.
 
+## Accepted decisions (2026-12-09, three UX reviews)
+
+- **Review from an ordinary file always opens working changes** (unstaged plus untracked), in stock Plannotator. It does not default to Last Turn and does not reuse a remembered comparison for the file entry. Last Turn is a separate control with its own status. An empty working comparison offers explicit choices instead of hiding Review or silently substituting another range.
+- **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
+
 ## Open product choices
 
-1. Should **Review** from a file open Last Turn or the working browser diff by
-   default? Recommended: working browser diff; Last Turn has its own action.
-2. Should the form offer an explicit **Save & Send** button? Recommended: no
-   for now; keep Save local and expose a separate Send notes action.
-3. Should Notes remember an exclusion set after closing the editor? Recommended:
-   yes, drafts already store `selected`; the quick-send path uses that state.
+1. Phone toolbar packing: `Files` / `Review` / `Notes N` / `More`, with Inbox
+   and Last Turn secondary. Designers recommend moving Inbox off the narrow
+   first row; this is not yet changed.
+2. Whether to add a one-tap per-draft Send later. Current decision keeps the
+   batch confirmation.
+3. Real-device tap-count and software-keyboard checks remain.
 
 ## Implementation slices
 

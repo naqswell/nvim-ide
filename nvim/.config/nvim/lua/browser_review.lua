@@ -19,38 +19,13 @@ function M.label() return 'Review' end
 
 function M.available(root, revisions, onchange)
   if M.provider() ~= 'plannotator' or vim.fn.executable('pln') ~= 1 then return false end
+  -- Keep the entry point visible even when the selected comparison is empty;
+  -- the empty state offers an explicit choice instead of hiding Review.
   local id = key(root, revisions)
-  local entry = M.checks[id]
-  if not entry then entry = {}; M.checks[id] = entry end
+  local entry = M.checks[id] or {}
   entry.onchange = onchange
-  if not entry.pending and (not entry.time or vim.uv.now() - entry.time > 1000) then
-    entry.pending = true
-    local cmd = { 'git', '-C', root, 'diff', '--quiet', '--no-ext-diff', '--no-textconv' }
-    if revisions[1] == 'staged' then cmd[#cmd + 1] = '--cached'
-    elseif revisions[1] ~= 'working' then
-      cmd[#cmd + 1] = revisions[2] or revisions[1] .. '^'
-      cmd[#cmd + 1] = revisions[1]
-    end
-    cmd[#cmd + 1] = '--'
-    local ok = pcall(vim.system, cmd, { text = true, timeout = 5000 }, vim.schedule_wrap(function(result)
-      if M.checks[id] ~= entry then return end
-      local function finish(changed)
-        if M.checks[id] ~= entry then return end
-        local previous = entry.changed
-        entry.changed, entry.time, entry.pending = changed, vim.uv.now(), false
-        if previous ~= changed and entry.onchange then entry.onchange() end
-      end
-      if result.code == 0 and revisions[1] == 'working' then
-        local started = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
-          { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
-            finish(files.code == 0 and files.stdout ~= '')
-          end))
-        if not started then finish(false) end
-      else finish(result.code == 1) end
-    end))
-    if not ok then entry.pending, entry.changed, entry.time = false, false, vim.uv.now() end
-  end
-  return entry.changed == true
+  M.checks[id] = entry
+  return true
 end
 
 function M.show_result()
@@ -94,6 +69,26 @@ function M.choose_agent(root, feedback, done, force)
       end)
     end)
   end)
+end
+
+local function empty_review(root, revisions, feedback)
+  require('layout_ui').actions({
+    { label = 'Review staged changes', icon = '⑂', action = function()
+      M.open(root, { 'staged' }, feedback)
+    end },
+    { label = 'Review last commit', icon = '↶', action = function()
+      M.open(root, { 'HEAD' }, feedback)
+    end },
+    { label = 'Choose comparison', icon = '▦', action = function()
+      require('agent_ui').change_mode()
+    end },
+    { label = 'Open Last Turn', icon = '◷', action = function()
+      require('last_turn').open_latest()
+    end },
+    { label = 'Close', icon = '×', action = function() end },
+  }, ((revisions[1] == 'working' or revisions[1] == nil) and 'No working changes'
+    or revisions[1] == 'staged' and 'No staged changes'
+    or 'No changes in this comparison') .. ' · review another comparison', nil, nil, nil, function() end)
 end
 
 function M.open(root, revisions, feedback)
@@ -182,10 +177,10 @@ function M.open(root, revisions, feedback)
       local started, err = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
         { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
           if files.code == 0 and files.stdout ~= '' then select_mode()
-          else M.running[key] = nil; feedback('No changes to show in Plannotator') end
+          else M.running[key] = nil; empty_review(root, revisions, feedback) end
         end))
       if not started then M.running[key] = nil; feedback('Cannot list changes: ' .. tostring(err)) end
-    else M.running[key] = nil; feedback('No changes to show in Plannotator') end
+    else M.running[key] = nil; empty_review(root, revisions, feedback) end
   end))
   if not capturing then M.running[key] = nil; feedback('Cannot capture comparison: ' .. tostring(capture_error)) end
   end
