@@ -68,6 +68,8 @@ local function define_highlights()
     TesseraCompleted = 'DiagnosticOk',
     TesseraMuted = 'Comment',
     AgentWinBarButton = 'Title',
+    AgentKeyboardFocus = 'Visual',
+    SnacksPickerListCursorLine = 'Visual',
   }) do
     pcall(api.nvim_set_hl, 0, name, { link = link, default = true })
   end
@@ -714,7 +716,11 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
     icons = { ui = { selected = '', unselected = '' } },
     formatters = { selected = { show_always = true, unselected = false } },
     format = function(item, picker)
-      return { { M.button_lines(item.text, api.nvim_win_get_width(picker.list.win.win), item.icon, false, 'left')[item.part] } }
+      local selected = picker.list and picker.list.cursor
+      local start = (item.menu_index - 1) * card_height + 1
+      local hl = selected and selected >= start and selected < start + card_height and 'Visual' or nil
+      local line = M.button_lines(item.text, api.nvim_win_get_width(picker.list.win.win), item.icon, false, 'left')[item.part]
+      return { { line, hl } }
     end,
     sort = { fields = { 'idx' } },
     layout = { hidden = { 'input', 'preview' }, layout = {
@@ -757,6 +763,18 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
       end)
     end,
   })
+  -- The picker cursorline covers one line; menu cards span several. Render
+  -- the selected card ourselves and suppress the single-line cursorline.
+  if popup.picker and popup.picker.list then
+    local update = popup.picker.list.update_cursorline
+    popup.picker.list.update_cursorline = function(self)
+      update(self)
+      if self.win and self.win:win_valid() then
+        pcall(api.nvim_set_option_value, 'cursorline', false, { win = self.win.win })
+      end
+    end
+    popup.picker.list:update_cursorline()
+  end
   return popup
 end
 function M.select_menu(index)
@@ -845,6 +863,58 @@ draw_buttons = function(controls, width)
     first = first + size
   end
   return lines
+end
+local focus_ns = api.nvim_create_namespace('AgentKeyboardFocus')
+function M.focus_draw(state, kind)
+  local info = state.focus_windows and state.focus_windows[kind]
+  if not info or not valid(info.win) then return end
+  local buf = api.nvim_win_get_buf(info.win)
+  api.nvim_buf_clear_namespace(buf, focus_ns, 0, -1)
+  if api.nvim_get_current_win() ~= info.win or #info.controls == 0 then return end
+  local index = math.max(1, math.min(state.chrome_focus and state.chrome_focus[kind] or 1, #info.controls))
+  state.chrome_focus = state.chrome_focus or {}
+  state.chrome_focus[kind] = index
+  local control = info.controls[index]
+  if not control or not control.first then return end
+  for row = 0, 2 do
+    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, control.first - 1,
+      { end_col = control.last, hl_group = 'AgentKeyboardFocus', priority = 300 })
+  end
+end
+function M.refresh_focus()
+  local state = M.state()
+  if not state or not state.focus_windows then return end
+  for kind in pairs(state.focus_windows) do M.focus_draw(state, kind) end
+end
+function M.focus_move(state, kind, delta)
+  local info = state.focus_windows and state.focus_windows[kind]
+  if not info or #info.controls == 0 then return end
+  local index = state.chrome_focus and state.chrome_focus[kind] or 1
+  state.chrome_focus = state.chrome_focus or {}
+  state.chrome_focus[kind] = (index - 1 + delta) % #info.controls + 1
+  M.focus_draw(state, kind)
+end
+function M.focus_activate(state, kind)
+  local info = state.focus_windows and state.focus_windows[kind]
+  if not info or #info.controls == 0 then return end
+  local index = state.chrome_focus and state.chrome_focus[kind] or 1
+  local control = info.controls[index]
+  if control then info.activate(control) end
+end
+local function bind_focus(state, kind, win, controls, activate, row_start)
+  state.focus_windows = state.focus_windows or {}
+  state.focus_bound = state.focus_bound or {}
+  state.focus_windows[kind] = { win = win, controls = controls, activate = activate, row_start = row_start or 0 }
+  local buf = api.nvim_win_get_buf(win)
+  if state.focus_bound[kind] ~= buf then
+    state.focus_bound[kind] = buf
+    vim.keymap.set('n', '<Left>', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
+    vim.keymap.set('n', '<Right>', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
+    vim.keymap.set('n', 'h', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
+    vim.keymap.set('n', 'l', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
+    vim.keymap.set('n', '<CR>', function() M.focus_activate(state, kind) end, { buffer = buf, desc = 'Activate control' })
+  end
+  M.focus_draw(state, kind)
 end
 function M.tabs(state)
   local chrome = M.chrome(state)
@@ -944,6 +1014,7 @@ function M.tabs(state)
     state.tabs_drawn_first = first
   end
   state.tab_controls = controls
+  bind_focus(state, 'tabs', state.tabs, controls, function(control) M.tab_click(control.first, false) end)
 end
 function M.tab_click(column, double)
   local state = M.state()
@@ -1055,6 +1126,8 @@ function M.navigation(state)
     vim.bo[buf].modified = false
     state.navigation_lines = lines
   end
+  bind_focus(state, 'navigation', state.navigation, controls,
+    function(control) M.navigation_click(control.first, (state.nav_padding or 0) + 2) end, state.nav_padding or 0)
 end
 function M.navigation_click(column, row)
   local state = M.state()
@@ -1161,6 +1234,7 @@ function M.toolbar(state)
     state.toolbar_active = active
   end
   state.controls = controls
+  bind_focus(state, 'toolbar', state.toolbar, controls, function(control) M.toolbar_click(control.first) end)
 end
 function M.toolbar_click(column)
   local state = M.state()
@@ -1314,6 +1388,7 @@ function M.setup(agent_ui)
   api.nvim_create_autocmd({ 'UIEnter', 'VimResized', 'WinResized', 'TabEnter' }, {
     group = api.nvim_create_augroup('ResponsiveLayout', { clear = true }), callback = function() vim.schedule(M.update) end,
   })
+  api.nvim_create_autocmd('WinEnter', { group = 'ResponsiveLayout', callback = function() vim.schedule(M.refresh_focus) end })
   api.nvim_create_autocmd({ 'BufAdd', 'BufDelete', 'BufFilePost', 'BufModifiedSet', 'BufWritePost' }, {
     group = 'ResponsiveLayout', callback = function(event)
       if event.event == 'BufDelete' then

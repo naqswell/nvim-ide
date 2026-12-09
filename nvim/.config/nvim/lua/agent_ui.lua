@@ -212,6 +212,16 @@ function M.show_activity()
     vim.bo[M.activity_buf].bufhidden = 'hide'
     M.render_activity()
     vim.keymap.set('n', '<CR>', function() M.activity_select(api.nvim_win_get_cursor(0)[1]) end, { buffer = M.activity_buf })
+    local function activity_move(delta)
+      local items = M.activity_items or activity
+      if #items == 0 then return end
+      local line = api.nvim_win_get_cursor(0)[1]
+      local index = math.max(1, math.min(#items, math.floor((line + 1) / 2) + delta))
+      api.nvim_win_set_cursor(0, { (index - 1) * 2 + 1, 0 })
+    end
+    for key, delta in pairs({ ['j'] = 1, ['<Down>'] = 1, ['k'] = -1, ['<Up>'] = -1 }) do
+      vim.keymap.set('n', key, function() activity_move(delta) end, { buffer = M.activity_buf, desc = 'Move activity selection' })
+    end
   end
   local win = api.nvim_open_win(M.activity_buf, false, { split = 'left', win = -1, width = activity_width })
   for name, value in pairs({ number = false, relativenumber = false, signcolumn = 'no', foldcolumn = '0',
