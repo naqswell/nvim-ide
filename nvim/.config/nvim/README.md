@@ -226,8 +226,9 @@ matches this worktree's Tessera assignment.
 
 **Changes → Last Turn** opens the current or latest iteration. While it runs,
 the patch refreshes and keeps the cursor/view position; completion freezes the
-result. **Files** jumps to a changed file's patch section and **History** lists
-retained iterations. A following iteration appears as **New changes** and does
+result. **Files** jumps to a changed file's patch section; **Note** drafts an
+editor note against the saved patch lines (the iteration is retained); **History**
+lists retained iterations. A following iteration appears as **New changes** and does
 not replace the open review. On the phone the patch uses the full-width Changes
 area and large More/toolbar controls.
 

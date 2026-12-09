@@ -330,12 +330,82 @@ local function file_context()
   }
 end
 
+local function last_turn_context(selection, range)
+  local last_turn = require('last_turn')
+  if not last_turn.is_current() then return nil end
+  local info = last_turn.patch_info()
+  if not info or not info.patch then
+    return nil, 'Open a saved Last Turn patch before adding a note'
+  end
+  local first, last
+  if range and range[1] and range[2] then
+    first, last = math.min(range[1], range[2]), math.max(range[1], range[2])
+  else
+    first, last = visual_lines(selection)
+  end
+  if not first then first = api.nvim_win_get_cursor(0)[1]; last = first end
+  local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+  first, last = math.max(1, math.min(first, #lines)), math.max(1, math.min(last, #lines))
+  if first <= 2 then
+    return nil, 'Select patch lines below the Last Turn header'
+  end
+  local old_path, new_path
+  for row = 1, first do
+    local line = lines[row]
+    local old_name, new_name = line:match('^diff %-%-git a/(.*) b/(.*)$')
+    if old_name then old_path, new_path = old_name, new_name end
+    local left = line:match('^%-%-%- a/(.*)$')
+    local right = line:match('^%+%+%+ b/(.*)$')
+    if left then old_path = left end
+    if right then new_path = right end
+  end
+  local has_old, has_new = false, false
+  for row = first, last do
+    local line = lines[row]
+    if line:match('^diff ') or line:match('^index ') or line:match('^@@ ') or line:match('^%-%-%- ')
+      or line:match('^%+%+%+ ') or line:match('^new file ') or line:match('^deleted file ') then
+      return nil, 'Select changed or context lines, not patch headers'
+    end
+    local prefix = line:sub(1, 1)
+    if prefix == '+' then has_new = true
+    elseif prefix == '-' then has_old = true
+    elseif prefix ~= ' ' and line ~= '' then
+      return nil, 'Select changed or context lines inside one patch hunk'
+    end
+  end
+  if has_old and has_new then return nil, 'Select lines on one side of the Last Turn patch' end
+  local side = has_old and 'old' or 'new'
+  local path = side == 'old' and (old_path or new_path) or (new_path or old_path)
+  if not path then return nil, 'Cannot identify the file for this patch section' end
+  local patch_side = { source = 'patch', patch = info.patch }
+  return {
+    root = last_turn.worktree(),
+    path = path,
+    side = side,
+    revision = {
+      kind = 'last-turn',
+      label = info.label,
+      left = patch_side,
+      right = patch_side,
+      iteration = info.id,
+    },
+    line_start = first,
+    line_end = last,
+    excerpt = table.concat(vim.list_slice(lines, first, last), '\n'),
+    anchor_ready = true,
+    patch = true,
+  }
+end
+
 function M.context(selection, range)
   local agent = require('agent_ui')
   if agent.inline_picker and not agent.inline_picker.closed then
     return nil, 'Open Changes and select the file to comment on this diff'
   end
-  local context, error = diff_context()
+  local context, error = last_turn_context(selection, range)
+  if context then return context end
+  if error then return nil, error end
+  context, error = diff_context()
   if context == nil and error then
     local buf = api.nvim_get_current_buf()
     local name = api.nvim_buf_get_name(buf)
@@ -407,16 +477,31 @@ local function save_form()
     revision = state.context.revision,
   }
   local root = state.context.root
+  local function add_note()
+    run({ 'pln', 'note', 'add' }, root, vim.json.encode(payload), function(code, _, _, stderr)
+      if code ~= 0 then
+        feedback('Note was not saved: ' .. vim.trim(stderr))
+        vim.schedule(function() open_form(state.context, text) end)
+        return
+      end
+      M.invalidate()
+      feedback('Note saved · not sent')
+    end)
+  end
   M.close()
-  run({ 'pln', 'note', 'add' }, root, vim.json.encode(payload), function(code, value, _, stderr)
-    if code ~= 0 then
-      feedback('Note was not saved: ' .. vim.trim(stderr))
-      vim.schedule(function() open_form(state.context, text) end)
-      return
-    end
-    M.invalidate()
-    feedback('Note saved · not sent')
-  end)
+  if state.context.revision.kind == 'last-turn' and state.context.revision.iteration then
+    run({ 'pln', 'turn', 'reference', state.context.revision.iteration }, root, nil,
+      function(code, _, _, stderr)
+        if code ~= 0 then
+          feedback('Cannot retain this Last Turn revision: ' .. vim.trim(stderr))
+          vim.schedule(function() open_form(state.context, text) end)
+          return
+        end
+        add_note()
+      end)
+  else
+    add_note()
+  end
 end
 
 local function layout_form(state)
@@ -492,8 +577,10 @@ open_form = function(context, initial)
     border = 'none', style = 'minimal', focusable = false, zindex = 100,
   })
   local side = context.side == 'old' and 'old side' or (context.side == 'new' and 'new side' or 'file')
-  vim.wo[preview_win].winbar = (' Note · %s:%d-%d · %s '):format(
-    context.path, context.line_start, context.line_end, side)
+  local location = context.patch
+    and ('%s · patch lines %d-%d'):format(context.path, context.line_start, context.line_end)
+    or ('%s:%d-%d'):format(context.path, context.line_start, context.line_end)
+  vim.wo[preview_win].winbar = (' Note · %s · %s '):format(location, side)
   vim.wo[preview_win].wrap = false
   vim.wo[preview_win].number = false
   vim.wo[preview_win].signcolumn = 'no'

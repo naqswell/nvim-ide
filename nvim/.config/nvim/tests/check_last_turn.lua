@@ -1,7 +1,7 @@
 -- Last Turn view: running refresh, frozen result, New changes, history, phone width.
 local root = vim.fn.tempname()
 vim.fn.mkdir(root .. '/bin', 'p')
-local state_file, patch_one, patch_two = root .. '/state.json', root .. '/one.patch', root .. '/two.patch'
+local state_file, patch_one, patch_two, note_input = root .. '/state.json', root .. '/one.patch', root .. '/two.patch', root .. '/note.json'
 vim.fn.writefile({ 'diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1 +1 @@', '+one' }, patch_one)
 vim.fn.writefile({ 'diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1 +1 @@', '+two' }, patch_two)
 local function turn(id, status, patch, start)
@@ -22,11 +22,13 @@ vim.fn.writefile({ '#!/usr/bin/python3', 'import json,os,sys', 'a=sys.argv[1:]',
   'if a[:2]==["turn","current"]:print(open(os.environ["TURN_STATE"]).read())',
   'elif a[:2]==["turn","list"]:print(open(os.environ["TURN_STATE"]).read())',
   'elif a[:2]==["note","list"]:print(json.dumps({"drafts":[],"pending":[],"recipient":None}))',
+  'elif a[:2]==["note","add"]:open(os.environ["NOTE_INPUT"],"w").write(sys.stdin.read());print(json.dumps({"draft":{"id":"x"}}))',
+  'elif a[:3]==["turn","reference"]:print(json.dumps({}))',
   'else:print(json.dumps({}))' }, root .. '/bin/pln')
 vim.uv.fs_chmod(root .. '/bin/pln', 493)
 local child = vim.fn.jobstart({ vim.v.progpath, '--embed', '--headless', '-i', 'NONE' }, {
   rpc = true, cwd = root, env = { NVIM_UI = 'desktop', TESSERA_NVIM_REVIEW = 'none',
-    TURN_STATE = state_file, TESSERA_LAST_TURN_POLL_MS = '500', PATH = root .. '/bin:' .. vim.env.PATH },
+    TURN_STATE = state_file, NOTE_INPUT = note_input, TESSERA_LAST_TURN_POLL_MS = '500', PATH = root .. '/bin:' .. vim.env.PATH },
 })
 local function rpc(method, ...) return vim.rpcrequest(child, method, ...) end
 local function lua(code, ...) return rpc('nvim_exec_lua', code, { ... }) end

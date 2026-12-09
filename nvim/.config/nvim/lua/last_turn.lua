@@ -72,6 +72,11 @@ end
 
 function M.open_info() return M.open end
 function M.worktree() return M.state and M.state.worktree or nil end
+function M.patch_info()
+  if not M.open or not M.open.turn then return nil end
+  return { id = M.open.id, patch = M.open.turn.patch, status = M.open.status,
+    label = 'Last Turn · ' .. (open_status() or '') }
+end
 function M.is_current()
   if not M.open then return false end
   if M.open.mobile then
@@ -274,7 +279,8 @@ local function last_turn_tabline()
   local buttons = '%@v:lua.AgentUI.last_turn_files@ ' .. responsive.button_label('Files') .. ' %X '
     .. '%@v:lua.AgentUI.last_turn_history@ ' .. responsive.button_label('History') .. ' %X '
   if require('review_notes').available() then
-    buttons = buttons .. '%@v:lua.AgentUI.review_notes@ ' .. require('review_notes').label() .. ' %X '
+    buttons = buttons .. '%@v:lua.AgentUI.review_note@ ' .. responsive.button_label('Note') .. ' %X '
+      .. '%@v:lua.AgentUI.review_notes@ ' .. require('review_notes').label() .. ' %X '
   end
   if M.new_changes then
     buttons = '%@v:lua.AgentUI.last_turn_new@ ' .. responsive.badge('New changes', 'new_changes') .. ' ' .. buttons

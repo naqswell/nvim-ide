@@ -1093,7 +1093,7 @@ function M.toolbar(state)
     if ui.last_turn_available() then add('last_turn', ui.last_turn_label()) end
   elseif state.kind == 'lastturn' then
     add('change_mode', 'Mode'); add('last_turn_files', 'Files'); add('last_turn_history', 'History')
-    if ui.review_notes_available() then add('review_notes', ui.review_notes_label()) end
+    if ui.review_notes_available() then add('review_note', 'Note'); add('review_notes', ui.review_notes_label()) end
     if require('last_turn').new_changes_pending() then add('last_turn_new', 'New') end
   else
     add('diff', 'Changes')
