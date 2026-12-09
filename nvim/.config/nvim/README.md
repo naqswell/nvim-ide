@@ -145,6 +145,15 @@ Clipboard permissions and OSC 52 support depend on the client.
 Changes opens working-tree changes. Use **Scope → Last Turn / Unpushed / Uncommitted / Working / Staged / Branch / Commits** to switch comparisons within Changes. On phones, the same list is under **More → Review scope**; More → General groups navigation, Review, Notes and tools instead of repeating each scope.
 Git versions are read-only; editing the working file is a separate action.
 
+From Neovim:
+
+- `:Changes` or `Space g d` opens the working diff.
+- `:ReviewScope` or the Scope control opens the comparison list.
+- `:LastTurn` opens the latest captured agent turn.
+- `:ReviewUnpushed` / `:ReviewUncommitted` open the corresponding browser review directly.
+- `:Review` opens browser review for the current Changes scope.
+- `:BrowserReviewResult` shows the last Plannotator output if a review exits unexpectedly.
+
 | Control | Action |
 | --- | --- |
 | Click a file in the Changes tree | Open its diff |
@@ -169,8 +178,7 @@ Drag the right edge of the Changes list to see longer paths.
 The width survives Columns / Stack / Inline and Desktop / Mobile changes.
 The activity bar stays at the far left after Diffview rebuilds its windows.
 
-To compare branches, use desktop More → Compare branches or mobile Changes → Branch.
-More → General → Compare branches is also available on mobile.
+To compare branches, use **Changes → Scope → Branch** (mobile: **More → Review scope → Branch**) or desktop More → Compare branches.
 Choose a local or remote branch. The comparison uses that branch's tip and the current HEAD; uncommitted and unsaved edits are excluded.
 It does not check out a branch or change working files.
 
