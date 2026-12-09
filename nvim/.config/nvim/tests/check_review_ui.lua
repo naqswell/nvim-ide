@@ -31,7 +31,7 @@ local ok, err = pcall(function()
   lua([[require('browser_review').open=function(root,revs) _G.review_call={root,revs} end]])
   lua('AgentUI.open_file(...,true)', root .. '/file.txt')
   lua('AgentUI.browser_review()')
-  assert(lua('return review_call[2][1]') == 'uncommitted', 'ordinary-file Review did not start from uncommitted changes')
+  assert(lua('return review_call[2][1]') == 'unpushed', 'ordinary-file Review did not start from unpushed changes')
   lua([[local lt=require('last_turn');local has,open=lt.has_turn,lt.open_latest
     lt.has_turn=function() return true end;lt.open_latest=function() _G.lastturn_opened=true end
     review_call=nil;AgentUI.browser_review();lt.has_turn,lt.open_latest=has,open]])
@@ -81,7 +81,7 @@ local ok, err = pcall(function()
     assert(lua('return review_call[2][1]')==head and lua('return review_call[2][2]')==base, 'Border click lost comparison')
     lua("AgentLayout.menu('general')")
     wait('return AgentLayout.popup~=nil')
-    assert(lua([[local found=false;local branch=false;local note=false;local notes=false;local lastturn=false;local mode=false
+    assert(lua([[local found=false;local branch=false;local note=false;local notes=false;local lastturn=false;local mode=false;local unpushed=false
       for _,e in ipairs(AgentLayout.popup.entries) do
         if e.action==AgentUI.compare_branches then branch=true end
         if e.action==AgentUI.change_mode then mode=true end
@@ -89,7 +89,8 @@ local ok, err = pcall(function()
         if e.action==AgentUI.review_note then note=true end
         if e.action==AgentUI.review_notes then notes=true end
         if e.action==AgentUI.last_turn then lastturn=true end
-      end;return found and branch and mode and note and notes and lastturn]]), 'Missing compact review actions')
+        if e.action==AgentUI.review_unpushed then unpushed=true end
+      end;return found and branch and mode and note and notes and lastturn and unpushed]]), 'Missing compact review actions')
     lua('AgentLayout.dismiss(false)')
   end
   lua("vim.env.TESSERA_NVIM_REVIEW='none';AgentUI.refresh_browser_review()")

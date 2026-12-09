@@ -533,7 +533,10 @@ function M.menu(section)
     end
     add('Changes', ui.diff)
     add('Compare branches', ui.compare_branches)
-    if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
+    if ui.browser_review_available() then
+      add(ui.browser_review_label(true), ui.browser_review)
+      add('Review unpushed', ui.review_unpushed)
+    end
     if require('browser_review').provider() == 'plannotator' then add('Inbox', ui.review_inbox) end
     add('Find file', ui.find)
     add('Files', ui.files)

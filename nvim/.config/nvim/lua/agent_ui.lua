@@ -928,6 +928,9 @@ function M.change_mode()
     { label = 'Branch', action = M.compare_branches },
     { label = 'Commits', action = M.commits },
   }
+  if M.browser_review_available() then
+    entries[#entries + 1] = { label = 'Review unpushed', action = M.review_unpushed }
+  end
   if M.last_turn_available() then
     entries[#entries + 1] = { label = M.last_turn_label(), action = M.last_turn }
     entries[#entries + 1] = { label = 'Last Turn history', action = M.last_turn_history }
@@ -1041,9 +1044,14 @@ function M.browser_review()
   if not explicit then
     local last_turn = require('last_turn')
     if last_turn.has_turn() then last_turn.open_latest(); return end
-    revisions = { 'uncommitted' }
+    revisions = { 'unpushed' }
   end
-  require('browser_review').open(root, revisions, M.feedback)
+  require('browser_review').open(root, revisions, M.feedback,
+    revisions[1] == 'unpushed' and { fallback = true } or nil)
+end
+function M.review_unpushed()
+  local root = M.project_root()
+  require('browser_review').open(root, { 'unpushed' }, M.feedback)
 end
 function M.compare_branches()
   local root = M.project_root()
@@ -1382,7 +1390,10 @@ function M.build_menu()
     add('Git', 'Last Turn history', 'AgentUI.last_turn_history()')
   end
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
-  if M.browser_review_available() then add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()') end
+  if M.browser_review_available() then
+    add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()')
+    add('Git', 'Review unpushed', 'AgentUI.review_unpushed()')
+  end
   if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then
     for _, key in ipairs({ 'prev', 'next', 'edit_file', 'layout', 'back' }) do add('Review', labels[key], 'AgentUI.' .. key .. '()') end

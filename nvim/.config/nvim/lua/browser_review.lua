@@ -71,15 +71,40 @@ function M.choose_agent(root, feedback, done, force)
   end)
 end
 
+local function resolve_unpushed(root, callback)
+  local function merge_base(ref)
+    local ok = pcall(vim.system, { 'git', '-C', root, 'merge-base', 'HEAD', ref },
+      { text = true, timeout = 5000 }, vim.schedule_wrap(function(result)
+        local base = vim.trim(result.stdout or '')
+        if result.code == 0 and base ~= '' then callback(base, ref)
+        else callback(nil, 'No upstream base; showing uncommitted changes') end
+      end))
+    if not ok then callback(nil, 'No upstream base; showing uncommitted changes') end
+  end
+  local function try(refname, onfail)
+    local ok = pcall(vim.system, { 'git', '-C', root, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', refname },
+      { text = true, timeout = 5000 }, vim.schedule_wrap(function(result)
+        local ref = vim.trim(result.stdout or '')
+        if result.code == 0 and ref ~= '' then merge_base(ref) else onfail() end
+      end))
+    if not ok then onfail() end
+  end
+  -- Prefer the configured upstream; @{push} can still infer a destination.
+  try('@{upstream}', function() try('@{push}', function()
+    callback(nil, 'No upstream branch; showing uncommitted changes')
+  end) end)
+end
+
 local function empty_review(root, revisions, feedback)
   local label = (revisions[1] == 'working' or revisions[1] == nil) and 'Working changes'
+    or revisions[1] == 'unpushed' and 'Unpushed changes'
     or revisions[1] == 'uncommitted' and 'Uncommitted changes'
     or revisions[1] == 'staged' and 'Staged changes'
     or ('Comparison ' .. tostring(revisions[1]))
   require('review_welcome').show(root, revisions, label)
 end
 
-function M.open(root, revisions, feedback)
+function M.open(root, revisions, feedback, opts)
   local provider = M.provider()
   if provider == 'none' then feedback('Browser review is disabled'); return end
   if vim.fn.executable('pln') ~= 1 then feedback('Install Tessera Review to provide pln'); return end
@@ -91,6 +116,7 @@ function M.open(root, revisions, feedback)
   local cmd = { 'git', '-C', root, 'diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color' }
   if revisions[1] == 'staged' then cmd[#cmd + 1] = '--cached'
   elseif revisions[1] == 'uncommitted' then cmd[#cmd + 1] = 'HEAD'
+  elseif revisions[1] == 'unpushed' then cmd[#cmd + 1] = revisions[2]
   elseif revisions[1] ~= 'working' then
     cmd[#cmd + 1] = revisions[2] or revisions[1] .. '^'
     cmd[#cmd + 1] = revisions[1]
@@ -109,7 +135,8 @@ function M.open(root, revisions, feedback)
       else
         feedback('Exact history snapshot; Send Feedback uses the saved worktree agent, if assigned')
       end
-      local comparison = table.concat(revisions, ' vs ')
+      local comparison = revisions[1] == 'unpushed' and 'Unpushed changes'
+        or table.concat(revisions, ' vs ')
       local command = { 'pln', 'review', '--title', vim.fn.fnamemodify(root, ':t') .. ' · ' .. comparison }
       if native then
         vim.list_extend(command, { '--git', '--no-git-remote-check' })
@@ -149,6 +176,7 @@ function M.open(root, revisions, feedback)
     end
     local function select_mode()
       if revisions[1] == 'working' then launch({ '--diff-type', 'unstaged' })
+      elseif revisions[1] == 'unpushed' then launch({ '--diff-type', 'since-base', '--base', revisions[2] })
       elseif revisions[1] == 'uncommitted' then launch({ '--diff-type', 'uncommitted' })
       elseif revisions[1] == 'staged' then launch({ '--diff-type', 'staged' })
       else
@@ -163,7 +191,7 @@ function M.open(root, revisions, feedback)
       end
     end
     if capture.stdout ~= '' then select_mode()
-    elseif revisions[1] == 'working' or revisions[1] == 'uncommitted' then
+    elseif revisions[1] == 'working' or revisions[1] == 'uncommitted' or revisions[1] == 'unpushed' then
       local started, err = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
         { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
           if files.code == 0 and files.stdout ~= '' then select_mode()
@@ -174,12 +202,39 @@ function M.open(root, revisions, feedback)
   end))
   if not capturing then M.running[key] = nil; feedback('Cannot capture comparison: ' .. tostring(capture_error)) end
   end
+  local function resolve_scope()
+    if revisions[1] ~= 'unpushed' then capture_comparison(); return end
+    resolve_unpushed(root, function(base, ref)
+      if not base then
+        if opts and opts.fallback then
+          feedback(ref)
+          revisions = { 'uncommitted' }
+        else
+          M.running[key] = nil
+          require('review_welcome').explain(root, {
+            comparison = 'Unpushed changes',
+            reason = 'This branch has no upstream, so there is no unpushed range to compare.',
+            primary_label = 'Uncommitted',
+            primary = function() M.open(root, { 'uncommitted' }, feedback) end,
+          })
+          return
+        end
+      else
+        revisions = { 'unpushed', base, ref }
+      end
+      capture_comparison()
+    end)
+  end
   M.choose_agent(root, feedback, function(proceed)
-    if proceed then capture_comparison() else M.running[key] = nil end
+    if proceed then resolve_scope() else M.running[key] = nil end
   end)
 end
 
 vim.api.nvim_create_user_command('BrowserReviewResult', M.show_result, {})
+vim.api.nvim_create_user_command('ReviewUnpushed', function()
+  local root = AgentUI and AgentUI.project_root() or vim.fn.getcwd()
+  M.open(root, { 'unpushed' }, vim.notify)
+end, {})
 vim.api.nvim_create_user_command('ReviewAgent', function()
   local root = AgentUI and AgentUI.project_root() or vim.fn.getcwd()
   M.choose_agent(root, vim.notify, function() end, true)

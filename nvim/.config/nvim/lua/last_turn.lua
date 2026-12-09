@@ -444,9 +444,20 @@ end
 
 function M.open_latest()
   if not M.available() then feedback('Install Tessera Review to use Last Turn'); return end
+  local root = agent().project_root()
   M.refresh(function(state)
     local turn = state.current or state.latest
-    if not turn then feedback('No Last Turn iteration has been captured yet'); return end
+    if not turn then
+      require('review_welcome').explain(root, {
+        comparison = 'Last Turn',
+        reason = 'No agent turn has been captured for this worktree yet.',
+        primary_label = 'Uncommitted',
+        primary = function()
+          require('browser_review').open(root, { 'uncommitted' }, feedback)
+        end,
+      })
+      return
+    end
     M.open_iteration(turn)
   end, true)
 end
