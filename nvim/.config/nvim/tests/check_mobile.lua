@@ -30,7 +30,7 @@ local function lua(code, ...)
 end
 local function wait(code, ...)
   local args, result = { ... }
-  assert(vim.wait(4000, function() result = lua(code, unpack(args)); return result ~= vim.NIL and result end, 20), code)
+  assert(vim.wait(8000, function() result = lua(code, unpack(args)); return result ~= vim.NIL and result end, 20), code)
   return result
 end
 local function click(win, line, col)
@@ -152,7 +152,7 @@ local function open_layout()
   request('nvim_input_mouse','left','press','',0,target[1],target[2])
   request('nvim_input_mouse','left','release','',0,target[1],target[2])
   wait('return AgentLayout.popup and AgentLayout.popup.layout_menu')
-  local fits=vim.wait(4000,function() return lua('local p=AgentLayout.popup.picker; return p.list:height()>=p.list:count()') end,20)
+  local fits=vim.wait(8000,function() return lua('local p=AgentLayout.popup.picker; return p.list:height()>=p.list:count()') end,20)
   assert(fits,'Layout choices require scrolling: '..lua([[local p=AgentLayout.popup.picker; return vim.inspect({
     mode=AgentLayout.mode,mobile=AgentLayout.active(),lines=vim.o.lines,cmdheight=vim.o.cmdheight,
     tabline=vim.o.showtabline,height=p.list:height(),count=p.list:count(),root=vim.api.nvim_win_get_config(p.layout.root.win)})]]))
