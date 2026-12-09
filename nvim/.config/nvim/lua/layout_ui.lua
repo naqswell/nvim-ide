@@ -712,8 +712,8 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
   keys['j'] = function() popup.picker.list:move(card_height) end
   keys['k'] = function() popup.picker.list:move(-card_height) end
   keys['<Down>'], keys['<Up>'] = keys.j, keys.k
-  keys['<Tab>'] = function() M.focus_cycle(1) end
-  keys['<S-Tab>'] = function() M.focus_cycle(-1) end
+  keys['<Left>'] = function() M.focus_cycle(-1) end
+  keys['<Right>'] = function() M.focus_cycle(1) end
   popup.picker = Snacks.picker({ title = title, items = items, focus = 'list', main = { current = true },
     icons = { ui = { selected = '', unselected = '' } },
     formatters = { selected = { show_always = true, unselected = false } },
@@ -941,8 +941,8 @@ local function bind_focus(state, kind, win, controls, activate, row_start)
     vim.keymap.set('n', 'h', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
     vim.keymap.set('n', 'l', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
     vim.keymap.set('n', '<CR>', function() M.focus_activate(state, kind) end, { buffer = buf, desc = 'Activate control' })
-    vim.keymap.set('n', '<Tab>', function() M.focus_cycle(1) end, { buffer = buf, desc = 'Next interface element' })
-    vim.keymap.set('n', '<S-Tab>', function() M.focus_cycle(-1) end, { buffer = buf, desc = 'Previous interface element' })
+    vim.keymap.set('n', '<Up>', function() M.focus_cycle(-1) end, { buffer = buf, desc = 'Previous interface element' })
+    vim.keymap.set('n', '<Down>', function() M.focus_cycle(1) end, { buffer = buf, desc = 'Next interface element' })
   end
   M.focus_draw(state, kind)
 end
@@ -1419,12 +1419,7 @@ function M.setup(agent_ui)
     group = api.nvim_create_augroup('ResponsiveLayout', { clear = true }), callback = function() vim.schedule(M.update) end,
   })
   api.nvim_create_autocmd('WinEnter', { group = 'ResponsiveLayout', callback = function() vim.schedule(M.refresh_focus) end })
-  for _, key in ipairs({ '<Tab>', '<S-Tab>' }) do
-    vim.keymap.set('n', key, function()
-      if M.active() and M.popup then M.focus_cycle(key == '<Tab>' and 1 or -1); return '' end
-      return key
-    end, { expr = true, desc = 'Switch interface focus while a menu is open' })
-  end
+
   api.nvim_create_autocmd({ 'BufAdd', 'BufDelete', 'BufFilePost', 'BufModifiedSet', 'BufWritePost' }, {
     group = 'ResponsiveLayout', callback = function(event)
       if event.event == 'BufDelete' then
