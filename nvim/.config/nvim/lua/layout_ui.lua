@@ -904,8 +904,11 @@ function M.focus_draw(state, kind)
   local control = info.controls[index]
   if not control or not control.first then return end
   for row = 0, 2 do
-    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, control.first - 1,
-      { end_col = control.last, hl_group = 'AgentKeyboardFocus', priority = 300 })
+    local line = api.nvim_buf_get_lines(buf, info.row_start + row, info.row_start + row + 1, false)[1] or ''
+    local first = #vim.fn.strcharpart(line, 0, control.first - 1)
+    local last = #vim.fn.strcharpart(line, 0, control.last)
+    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, first,
+      { end_col = last, hl_group = 'AgentKeyboardFocus', priority = 300 })
   end
 end
 function M.refresh_focus()
