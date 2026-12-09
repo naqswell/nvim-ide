@@ -11,11 +11,11 @@ delivery work.
 2. Select a line or range.
 3. Press Note (`Space n c`, `:ReviewNote`, or the winbar control).
 4. Write the comment.
-5. Save the form.
+5. Save draft.
 6. Open Notes (`Space n n`, `:ReviewNotes`, winbar, or More).
 7. Choose or exclude drafts.
 8. Press Send N.
-9. Confirm the recipient/transport result.
+9. Confirm the recipient, count and changed-code warnings.
 
 The first five steps are necessary; the Notes round trip is the main avoidable
 friction for a person who already knows what to send.
@@ -43,29 +43,37 @@ often in More rather than on the first toolbar row.
 
 ### Quick comment
 
-- Select code and press **Note**; write and **Save**.
+- Select code and press **Note**; write and **Save draft**.
 - A visible **Notes N** badge remains the draft inbox.
-- `ReviewSend` / `Space n S` (and a large **Send notes** action) sends the
-  currently selected drafts after showing the recipient and count.
-- Saving still never sends. This is an explicit second action, not a hidden
-  auto-send.
+- **Send N** (or `ReviewSend` / `Space n S`, or More → **Send notes**) opens one
+  confirmation showing the exact recipient, selected/total count and any
+  `Code changed` / `Code unavailable` warnings.
+- Saving never sends. Without an assigned agent the send confirmation offers
+  **Choose an agent…** instead of Send. Pending delivery offers Retry/Discard.
 
 ### Fast review entry
 
-- A **Review** action on an ordinary file opens the last used comparison
-  directly (default: working changes). Changes remains the place to choose a
-  different comparison.
-- The last explicit comparison is remembered per worktree/session; it is never
-  inferred from terminal focus.
-- **Last Turn** stays a direct action beside Review.
+- A **Review** action on an ordinary file always opens working changes
+  (unstaged plus untracked) in stock Plannotator.
+- No remembered comparison is reused for the file entry. Changes remains the
+  explicit comparison picker.
+- **Last Turn** is a separate action with its own status; it is never a hidden
+  fallback for Review.
+- If the chosen comparison has no changes, Review opens the **Review Welcome**
+  sheet instead of disappearing. It says Working contains unstaged and untracked
+  changes only, so agent work that was staged or committed is reached through
+  Choose comparison → Staged / Last commit / Last Turn.
 
 ### Phone
 
-- First row: Review, Notes N, Last Turn, More.
-- Selecting code shows Note as a direct toolbar target where space permits.
+- 24 columns: **Review**, **Notes N**, **More**.
+- 32/40 columns: **Files**, **Review**, **Notes N**, **More**.
+- Inbox stays in More. Last Turn keeps its name and shows its running state as a
+  badge; at wider phone widths it may join the first row after Notes.
 - Notes opens with **Send N** at the top, then drafts; pending delivery is a
   separate prominent block.
-- No Mode/Commits detour for the default review path.
+- No Mode/Commits detour for the default review path; those actions live in
+  More.
 
 ## Non-goals
 
@@ -78,27 +86,25 @@ often in More rather than on the first toolbar row.
 
 ## Accepted decisions (2026-12-09, three UX reviews)
 
-- **Review from an ordinary file always opens working changes** (unstaged plus untracked), in stock Plannotator. It does not default to Last Turn and does not reuse a remembered comparison for the file entry. Last Turn is a separate control with its own status. An empty working comparison offers explicit choices instead of hiding Review or silently substituting another range.
-- **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
+- **Review from an ordinary file always opens working changes** (unstaged plus untracked), in stock Plannotator. It does not default to Last Turn and does not reuse a remembered comparison for the file entry. Last Turn is a separate control with its own status. An empty working comparison opens Review Welcome with explicit comparison choices instead of hiding Review or silently substituting another range.
+- **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Cancelling with text asks before discarding it. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
+- **Phone toolbar packing.** At 24 columns the first row is `Review Notes N More`; at 32/40 columns it is `Files Review Notes N More`. Inbox moves to More, and Mode/Branch/Staged stay in More rather than consuming the default review path.
 
 ## Open product choices
 
-1. Phone toolbar packing: `Files` / `Review` / `Notes N` / `More`, with Inbox
-   and Last Turn secondary. Designers recommend moving Inbox off the narrow
-   first row; this is not yet changed.
-2. Whether to add a one-tap per-draft Send later. Current decision keeps the
+1. Whether to add a one-tap per-draft Send later. Current decision keeps the
    batch confirmation.
-3. Real-device tap-count and software-keyboard checks remain.
+2. Real-device tap-count and software-keyboard checks remain.
 
 ## Implementation slices
 
-1. Notes: Send/Retry at the top, `ReviewSend`, large phone Send notes action.
-2. Review: direct Review from the file winbar/mobile toolbar, remembered last
-   comparison, no default Mode detour.
-3. Last Turn: direct Note already implemented; add the same quick-send path and
-   keep patch-file/history actions secondary.
+1. Notes: Send/Retry at the top, `ReviewSend`, large phone Send notes action. Done.
+2. Review: direct Review from the file winbar/mobile toolbar, working changes by
+   default, no Mode detour. Done.
+3. Last Turn: direct Note and the same guarded send path; patch-file/history
+   actions stay secondary. Done.
 4. Measure/tests: desktop and 24/32/40-column phone checks for tap count and
-   target sizes.
+   target sizes. Done locally; real-device checks remain.
 
 ## First slice implemented (2026-12-09)
 
@@ -113,5 +119,4 @@ often in More rather than on the first toolbar row.
 - Notes and `ReviewSend` both use the same recipient/count/changed-code
   confirmation; no Send appears without an assigned agent. The form uses
   `Save draft`/`Cancel`, with a discard confirmation when text exists.
-- Still to validate next: real-device tap-count and software-keyboard checks,
-  plus phone toolbar packing for Notes/Last Turn/Inbox.
+- Still to validate next: real-device tap-count and software-keyboard checks.

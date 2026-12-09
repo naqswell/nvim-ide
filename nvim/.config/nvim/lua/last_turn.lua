@@ -66,7 +66,7 @@ end
 function M.label()
   local turn = M.state.current or M.state.latest
   if not turn then return 'Last Turn' end
-  if turn.status == 'running' or turn.status == 'stopping' then return 'Running' end
+  if turn.status == 'running' or turn.status == 'stopping' then return 'Last Turn ↻' end
   return 'Last Turn'
 end
 

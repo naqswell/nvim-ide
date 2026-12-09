@@ -14,8 +14,8 @@ local function wait(code, ...)
 end
 local function click(win, line, col)
   local point=lua([[vim.cmd.redraw();local w,l,c=...;local p=vim.fn.screenpos(w,l,vim.fn.virtcol2col(w,l,c));assert(p.row>0);return {p.row-1,p.col-1}]],win,line,col)
+  -- Keep press/release atomic: a delayed tree_selection can shift cards between them.
   rpc('nvim_input_mouse','left','press','',0,point[1],point[2])
-  vim.wait(40,function()return false end)
   rpc('nvim_input_mouse','left','release','',0,point[1],point[2])
 end
 local function close(buf)
@@ -35,7 +35,10 @@ local function open_from_files()
   wait([[local s=AgentLayout.state();local t=require('neo-tree.sources.manager').get_state_for_window(s.win)
     return t.tree:get_node():get_id()==...]],target)
   local point=lua([[local s=AgentLayout.state();local t=require('neo-tree.sources.manager').get_state_for_window(s.win)
+    -- Let focus/scroll callbacks settle, then pin the target card to the top.
+    vim.wait(80,function()return false end)
     vim.api.nvim_win_call(s.win,function()vim.cmd('normal! zt')end)
+    vim.wait(80,function()return false end)
     local _,row=t.tree:get_node(...);return {s.win,row+1,4}]],target)
   click(unpack(point))
   wait("local s=AgentLayout.state();return s.kind=='editor' and vim.api.nvim_buf_get_name(s.buf)==...",target)

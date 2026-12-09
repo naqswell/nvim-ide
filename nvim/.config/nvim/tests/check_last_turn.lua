@@ -45,6 +45,7 @@ local ok, err = pcall(function()
   assert(lua([[local info=TesseraLastTurn.open_info();local lines=vim.api.nvim_buf_get_lines(info.buf,0,-1,false)
     return table.concat(lines,'\n'):find('+one',1,true)~=nil]]))
   assert(lua([[return AgentUI.tabline():find('Last Turn',1,true)~=nil]]))
+  assert(lua([[local label=TesseraLastTurn.label();return label:find('Last Turn',1,true)~=nil and label:find('↻',1,true)~=nil]]), 'running badge replaced the Last Turn name')
 
   -- A running iteration refreshes automatically from the saved patch.
   lua('vim.api.nvim_win_set_cursor(TesseraLastTurn.open_info().win,{6,0})')

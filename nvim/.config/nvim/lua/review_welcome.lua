@@ -26,12 +26,15 @@ local function choose()
   vim.schedule(function() require('agent_ui').change_mode() end)
 end
 
-local function footer_click()
+local function window_click()
   local state = M.state
-  if not state or not api.nvim_win_is_valid(state.footer_win) then return end
+  if not state then return end
   local pos = vim.fn.getmousepos()
-  if pos.winid ~= state.footer_win then return end
-  if pos.wincol <= state.choose_last then choose() else close() end
+  if pos.winid == state.footer_win then
+    if pos.wincol <= (state.choose_last or 0) then choose() else close() end
+  elseif pos.winid ~= state.body_win then
+    close()
+  end
 end
 
 local function body_lines(comparison, root)
@@ -40,16 +43,20 @@ local function body_lines(comparison, root)
     ' Review · no changes to show',
     ' ' .. (name ~= '' and name or root) .. ' · ' .. comparison,
     '',
+    ' No unstaged or untracked changes here. If the agent already',
+    ' staged or committed its work, choose Staged, Last commit or',
+    ' Last Turn instead.',
+    '',
     ' Tessera reviews saved Git changes. Comments stay in drafts',
     ' until you explicitly send them to the assigned agent.',
     '',
     ' 1  Edit and save one or more files',
-    ' 2  Choose Working, Staged, Branch or Commits',
+    ' 2  Choose Working, Staged, Last commit, Branch or Last Turn',
     ' 3  Add line, file or global comments in Plannotator',
     ' 4  Press Send Feedback to deliver the batch',
     '',
-    ' Last Turn, Notes and the browser review stay available from',
-    ' Changes and More. Plannotator itself is unchanged.',
+    ' Notes and the browser review stay available from Changes and',
+    ' More. Plannotator itself is unchanged.',
   }
 end
 
@@ -104,7 +111,10 @@ function M.show(root, revisions, comparison)
     vim.keymap.set('n', key, close, { buffer = footer_buf, desc = 'Close review help' })
   end
   vim.keymap.set('n', '<CR>', choose, { buffer = body_buf, desc = 'Choose a comparison' })
-  vim.keymap.set('n', '<LeftMouse>', footer_click, { buffer = footer_buf, expr = false })
+  -- Mouse mappings belong to the focused body buffer and the footer buffer.
+  -- Otherwise the global editor mouse handler treats these floats as popups.
+  vim.keymap.set('n', '<LeftMouse>', window_click, { buffer = body_buf, desc = 'Choose comparison or close' })
+  vim.keymap.set('n', '<LeftMouse>', window_click, { buffer = footer_buf, desc = 'Choose comparison or close' })
   vim.api.nvim_create_autocmd('WinClosed', {
     once = true, callback = function(args)
       if M.state and tonumber(args.match) == M.state.body_win then vim.schedule(close) end

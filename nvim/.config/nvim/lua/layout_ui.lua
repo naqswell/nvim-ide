@@ -1073,36 +1073,43 @@ function M.toolbar(state)
     return
   end
   local review = ui.browser_review_available()
-  local inbox = ui.inbox_available()
-  -- Below 28 columns the three primary review controls need the row;
-  -- Files remains in More. Keep full labels and the existing three-row targets.
-  local controls = inbox and review and vim.o.columns < 28 and {} or { { key = 'files', label = 'Files' } }
-  local used = (#controls > 0 and 7 or 0) + 6
+  local columns = vim.o.columns
+  local review_state = state.kind == 'compare' or state.kind == 'working'
+    or state.kind == 'staged' or state.kind == 'history'
+  local include_files = (state.kind == 'editor' or state.kind == 'files' or review_state)
+    and columns >= 32
+  local controls = {}
+  local used = 6 -- the More target
   local function add(key, label)
     local size = vim.fn.strdisplaywidth(label) + 2
-    if used + size <= vim.o.columns then controls[#controls + 1] = { key = key, label = label }; used = used + size end
+    if used + size <= columns then
+      controls[#controls + 1] = { key = key, label = label }
+      used = used + size
+    end
+  end
+  if include_files then
+    controls[#controls + 1] = { key = 'files', label = 'Files' }
+    used = used + 7
   end
   if review then add('browser_review', ui.browser_review_label(true)) end
-  if inbox then add('review_inbox', 'Inbox') end
   if state.kind == 'files' then
     add('path_menu', 'Path'); add('diff', 'Changes'); add('find', 'Find')
   elseif state.kind == 'terminal' then
-    add('terminal_interrupt', 'Ctrl-C'); add('terminal_paste', 'Paste'); add('diff', 'Changes'); add('find', 'Find')
-  elseif state.kind == 'compare' or state.kind == 'working' or state.kind == 'staged' or state.kind == 'history' then
-    add('change_mode', 'Mode'); add('compare_branches', 'Branch'); add('staged', 'Staged')
-    if ui.review_notes_available() then add('review_note', 'Note') end
-    if ui.last_turn_available() then add('last_turn', ui.last_turn_label()) end
+    add('terminal_interrupt', 'Ctrl-C'); add('terminal_paste', 'Paste')
+    add('diff', 'Changes'); add('find', 'Find')
+  elseif review_state then
+    if ui.review_notes_available() then add('review_notes', ui.review_notes_label()) end
+    if columns >= 60 and ui.review_notes_available() then add('review_note', 'Note') end
+    if columns >= 60 and ui.last_turn_available() then add('last_turn', ui.last_turn_label()) end
   elseif state.kind == 'lastturn' then
-    add('change_mode', 'Mode'); add('last_turn_files', 'Files'); add('last_turn_history', 'History')
-    if ui.review_notes_available() then add('review_note', 'Note'); add('review_notes', ui.review_notes_label()) end
+    add('last_turn_files', 'Files'); add('last_turn_history', 'History')
+    if ui.review_notes_available() then add('review_notes', ui.review_notes_label()) end
     if require('last_turn').new_changes_pending() then add('last_turn_new', 'New') end
   else
-    add('diff', 'Changes')
-    if ui.review_notes_available() then add('review_note', 'Note'); add('review_notes', ui.review_notes_label()) end
-    if state.kind == 'editor' and vim.bo[state.buf].modifiable then add('save', 'Save') end
-    add('find', 'Find')
-    if state.show_tools then add('toggle_tools', 'Hide') end
-    add('search', 'Search'); add('terminal', vim.o.columns >= 60 and 'Terminal' or 'Term')
+    if ui.review_notes_available() then
+      add('review_notes', ui.review_notes_label())
+      if columns >= 60 then add('review_note', 'Note') end
+    end
   end
   controls[#controls + 1] = { key = 'more', label = 'More' }
   local lines = draw_buttons(controls, vim.o.columns)

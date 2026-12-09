@@ -154,7 +154,15 @@ local ok, err = pcall(function()
   mobile_button('Files')
   wait('return vim.api.nvim_get_current_buf()==...',mobile_image)
   assert(vim.wait(1500,visible,20),'image did not return from Files')
-  mobile_button('Search')
+  mobile_button('More')
+  wait('return AgentLayout.popup ~= nil')
+  lua('AgentLayout.section_general()')
+  wait('return AgentLayout.popup ~= nil')
+  lua([[local p=AgentLayout.popup
+    for i,e in ipairs(p.entries) do
+      if e.label=='Search project' or e.label=='Search' then AgentLayout.select_menu((i-1)*p.card_height+1); return end
+    end
+    error('Search missing from More')]])
   wait('return AgentUI.active_picker ~= nil')
   assert(vim.wait(1500,function() return not visible() end,20),'image overlaps Search')
   lua('AgentUI.close_window(AgentUI.active_picker.close_win)')
