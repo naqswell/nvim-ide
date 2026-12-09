@@ -142,7 +142,7 @@ Clipboard permissions and OSC 52 support depend on the client.
 
 ## Changes and branch comparison
 
-Changes reviews working-tree and staged changes. Staged opens the staged comparison.
+Changes opens working-tree changes. Use **Mode → Working / Staged / Branch / Commits** to switch comparisons within Changes. Staged also remains directly accessible. On narrow phones, use **More → Changes mode** or **More → Commits** if Mode does not fit the toolbar.
 Git versions are read-only; editing the working file is a separate action.
 
 | Control | Action |
@@ -182,7 +182,9 @@ Empty or still-loading diffs do not offer unsafe layout switches.
 Inline selects a file with one click. Switching back to Columns / Stack retains that selection.
 Its close button exits the Inline view.
 
-Desktop More → File history opens history for the current file.
+In **Changes → Mode → Commits**, select a commit to see its changed files and diff. The list follows the current HEAD history, with Older/Newer commits for additional pages; selecting a commit never checks it out. Initial commits compare against the empty tree; merge commits compare against their first parent. **Review** opens that exact comparison in Plannotator.
+
+Desktop More → File history remains available for history limited to the current file.
 Tab / Shift-Tab and More → Prev file / Next file move between review entries.
 Other Git actions include Preview hunk, Stage hunk, and Blame line.
 

@@ -484,6 +484,8 @@ function M.menu(section)
     title = 'General actions'
     if state.kind ~= 'editor' and state.kind ~= 'files' and M.chrome(state).navigation == 0 then add('Editor', ui.editor) end
     add('Open files (' .. M.file_count() .. ')', function() M.buffers(function() M.menu('general') end) end)
+    add('Changes mode', ui.change_mode)
+    add('Commits', ui.commits)
     add('Changes', ui.diff)
     add('Compare branches', ui.compare_branches)
     if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
@@ -492,7 +494,7 @@ function M.menu(section)
     add('Files', ui.files)
     add('Search project', ui.search)
     if state.kind ~= 'terminal' then add('Terminal', ui.terminal) end
-    add('Git', function() commands({ { 'Changes', 'diff' }, { 'Staged changes', 'staged' }, { 'Compare branches', 'compare_branches' }, { 'File history', 'history' },
+    add('Git', function() commands({ { 'Changes', 'diff' }, { 'Staged changes', 'staged' }, { 'Compare branches', 'compare_branches' }, { 'Commits', 'commits' }, { 'File history', 'history' },
       { 'Preview hunk', 'preview' }, { 'Previous change', 'prev_change' }, { 'Next change', 'next_change' },
       { 'Stage hunk at editor cursor', 'stage' }, { 'Blame line', 'blame' } }, 'Git') end)
     add('Layout', M.layout_menu)
@@ -1042,7 +1044,7 @@ function M.toolbar(state)
   elseif state.kind == 'terminal' then
     add('terminal_interrupt', 'Ctrl-C'); add('terminal_paste', 'Paste'); add('diff', 'Changes'); add('find', 'Find')
   elseif state.kind == 'compare' or state.kind == 'working' or state.kind == 'staged' or state.kind == 'history' then
-    add('compare_branches', 'Branch'); add('diff', 'Changes'); add('staged', 'Staged')
+    add('change_mode', 'Mode'); add('compare_branches', 'Branch'); add('staged', 'Staged')
   else
     add('diff', 'Changes')
     if state.kind == 'editor' and vim.bo[state.buf].modifiable then add('save', 'Save') end

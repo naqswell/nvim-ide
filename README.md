@@ -107,6 +107,8 @@ sh scripts/install.sh --browser-review none
 
 Plannotator requires the independently installed [Tessera Review](https://github.com/naqswell/tessera-review) command; the editor installer only runs that module installer when --with-review PATH is explicitly selected; it never clones a repository or installs agent hooks. The editor remains usable without browser review. GNU Stow restow removes obsolete owned links during upgrades and keeps unrelated user files.
 
+Changes includes **Mode → Working / Staged / Branch / Commits**. Select a commit to inspect its files and diff, then use Review for that exact comparison. On a narrow phone use More → Changes mode or More → Commits. Merge commits compare against their first parent; selection does not check out or edit the worktree.
+
 The primary browser action is **Review** on desktop and phone. **Inbox** is visible beside Review on the phone toolbar and the desktop Changes panel; it opens this worktree's discussion when available. At 24 columns, Files moves to More to keep Review and Inbox readable. Existing three-row phone controls retain their large hit areas.
 
 Choose a comparison in Neovim, then press **Review**. Current unstaged changes (including untracked files), staged changes, the last HEAD commit and base-to-HEAD comparisons open in native Git-backed Plannotator modes. No main/master/develop name is assumed. Save buffers first. Capture does not stage, commit or modify task files.
@@ -211,6 +213,7 @@ python3 nvim/.config/nvim/tests/check_portable.py
 cd nvim/.config/nvim
 nvim --headless -u NONE -i NONE -l tests/check_mobile.lua
 nvim --headless -u NONE -i NONE -l tests/check_review_ui.lua
+nvim --headless -u NONE -i NONE -l tests/check_commits.lua
 ```
 
 The installer check uses temporary directories and substitutes Homebrew, npm, and Rex commands. The opt-in `nvim --headless -u NONE -i NONE -l tests/check_plannotator.lua` check needs Tessera Review and runs native patch reviews without a browser or agent.

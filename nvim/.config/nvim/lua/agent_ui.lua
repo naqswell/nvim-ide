@@ -635,7 +635,7 @@ function M.tabline()
     local title = M.review and M.review.tab == api.nvim_get_current_tabpage() and M.review.title
       or ('Changes · ' .. vim.fn.fnamemodify(vim.fn.getcwd(), ':t'))
     return '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
-      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.diff@ ' .. responsive.button_label('Changes') .. ' %X'
+      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Mode') .. ' %X'
       .. '%@v:lua.AgentUI.staged@ ' .. responsive.button_label('Staged') .. ' %X'
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
@@ -903,6 +903,60 @@ function M.restore_review(state)
 end
 function M.diff() if responsive.active() then responsive.git('working') else review('working') end end
 function M.staged() if responsive.active() then responsive.git('staged') else review('staged') end end
+-- All comparisons stay in Changes; reuse the existing mouse/phone picker.
+function M.change_mode()
+  if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
+  responsive.actions({
+    { label = 'Working', action = M.diff },
+    { label = 'Staged', action = M.staged },
+    { label = 'Branch', action = M.compare_branches },
+    { label = 'Commits', action = M.commits },
+  }, 'Changes', M.more)
+end
+function M.commits(offset, root, tip)
+  if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
+  offset, root = offset or 0, root or M.project_root()
+  local origin = api.nvim_get_current_win()
+  local command = { 'git', '-C', root, 'log', '--no-color', '--no-show-signature', '--format=%H%x09%P%x09%h%x09%s',
+    '-n', '51', '--skip=' .. offset }
+  if tip then command[#command + 1] = tip end
+  command[#command + 1] = '--'
+  vim.system(command, { text = true, timeout = 10000 }, vim.schedule_wrap(function(result)
+    if not api.nvim_win_is_valid(origin) or api.nvim_get_current_win() ~= origin then return end
+    if result.code ~= 0 then M.feedback('Cannot list commits: ' .. vim.trim(result.stderr or 'Git failed')); return end
+    local entries, count = {}, 0
+    for line in (result.stdout or ''):gmatch('[^\n]+') do
+      local hash, parents, short, subject = line:match('^([^\t]+)\t([^\t]*)\t([^\t]+)\t(.*)$')
+      if hash then
+        tip = tip or hash
+        count = count + 1
+        if count <= 50 then
+          entries[#entries + 1] = { label = short .. ' ' .. subject, action = function()
+            local function open(parent)
+              local revision, title = parent .. '..' .. hash, 'Commit ' .. short
+              if responsive.active() then responsive.git('compare', revision, root, title)
+              else review('compare', revision, root, title) end
+            end
+            local parent = parents:match('^(%S+)')
+            if parent then open(parent) else
+              -- Compute this repository's empty-tree id without writing an object.
+              vim.system({ 'git', '-C', root, 'hash-object', '-t', 'tree', '--stdin' },
+                { text = true, stdin = '', timeout = 5000 }, vim.schedule_wrap(function(empty)
+                  if not api.nvim_win_is_valid(origin) or api.nvim_get_current_win() ~= origin then return end
+                  if empty.code == 0 then open(vim.trim(empty.stdout))
+                  else M.feedback('Cannot resolve the initial commit comparison') end
+                end))
+            end
+          end }
+        end
+      end
+    end
+    if #entries == 0 then M.feedback('No commits in this repository'); return end
+    if offset > 0 then entries[#entries + 1] = { label = 'Newer commits', action = function() M.commits(math.max(0, offset - 50), root, tip) end } end
+    if count > 50 then entries[#entries + 1] = { label = 'Older commits', action = function() M.commits(offset + 50, root, tip) end } end
+    responsive.actions(entries, 'Commits', M.change_mode)
+  end))
+end
 function M.browser_review_label(compact)
   if compact and require('browser_review').provider() == 'plannotator' then return 'Review' end
   return require('browser_review').label()
@@ -1270,6 +1324,8 @@ function M.build_menu()
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
+  add('Git', 'Changes mode', 'AgentUI.change_mode()')
+  add('Git', 'Commits', 'AgentUI.commits()')
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()') end
   if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end

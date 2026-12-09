@@ -44,7 +44,7 @@ local ok, err = pcall(function()
   lua("AgentLayout.set_mode('mobile')")
   rpc('nvim_ui_try_resize', 40, 24)
   wait("return AgentLayout.state().kind=='compare'")
-  wait([[local found={};for _,c in ipairs(AgentLayout.state().controls) do found[c.key]=c.label end;return found.browser_review=='Review' and found.compare_branches~=nil]])
+  wait([[local found={};for _,c in ipairs(AgentLayout.state().controls) do found[c.key]=c.label end;return found.browser_review=='Review' and found.change_mode~=nil]])
   lua('AgentUI.browser_review()')
   assert(lua('return review_call[2][1]') == head and lua('return review_call[2][2]') == base)
   for _, width in ipairs({ 40, 32, 24 }) do
@@ -72,7 +72,7 @@ local ok, err = pcall(function()
     rpc('nvim_input_mouse','left','release','',0,inbox.row,inbox.col)
     wait('return inbox_opened==true')
     if width>=40 then
-      assert(lua([[for _,c in ipairs(AgentLayout.state().controls) do if c.key=='compare_branches' then return true end end;return false]]), 'Branch is inaccessible')
+      assert(lua([[for _,c in ipairs(AgentLayout.state().controls) do if c.key=='change_mode' then return true end end;return false]]), 'Changes mode is inaccessible')
     end
     lua("AgentLayout.menu('general')")
     wait('return AgentLayout.popup~=nil')
