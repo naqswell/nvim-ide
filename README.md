@@ -10,6 +10,8 @@ The same configuration adapts to desktop windows and phone terminals.
 - Git reviews with single-click files and folders, branch comparison, file history, and Columns / Stack / Inline views.
 - Adaptive tree indentation and a mouse-resizable Changes panel. Review state survives layout changes.
 - An optional browser review button: enable Plannotator. It follows the current working, staged, branch, or history comparison and hides when empty.
+- Local review notes in ordinary files and either diff side, including deleted lines and selected commits. **Notes** batches drafts for explicit delivery to the assigned agent; saving never sends.
+- **Last Turn** in Changes: running refresh, frozen completion, history and explicit **New changes**, with snapshots that leave the real Git index, HEAD and branch untouched.
 - Large phone controls and file cards, with Up in Files and Editor in Terminal / Changes kept in a separate fixed navigation bar.
 - Image and PDF tabs, rendered Markdown, and the terminal's ANSI color palette.
 - Codex and Claude usage reports using your own account data.
@@ -117,6 +119,8 @@ On first **Review**, choose an explicitly connected agent for this worktree, or 
 
 Use the ordinary Plannotator diff and **Send Feedback**. Global, file and line comments reach the assigned session through Tessera Review's foreground adapter and native Inbox. No Threads navigation, copied prompts or browser UI changes are required. The browser title includes the recipient prefix. Native Approve notifies that recipient; Dismiss and empty feedback send nothing. Native Inbox acceptance and successful agent processing are separate states; `:BrowserReviewResult` retains output/receipt details.
 
+Neovim also supports **editor notes** without the browser. Select a line or range in a saved file or in either side of a diff (including deleted lines and selected commits), press **Note**, and save. Saving is local. **Notes** lists drafts with their path, range, excerpt status and a **Code changed** marker; select or deselect them and press **Send N** to deliver one worktree batch through the same assignment and native Inbox. The recipient is shown before sending and never inferred from a terminal. If delivery is unconfirmed, **Retry delivery** reuses the same native key. The phone form uses the full width with large Save/Cancel and Notes/Send controls. See [editor notes](https://github.com/naqswell/tessera-review/blob/main/docs/editor-notes.md).
+
 Arbitrary historical ranges remain exact static snapshots and use the same final-feedback adapter; no different range is substituted. Without an assignment review is local. A disconnected assigned recipient is an explicit failure, with no fallback to another session. See [manual feedback](https://github.com/naqswell/tessera-review/blob/main/docs/manual-feedback.md) for setup, statuses and same-key retry.
 
 Provider selection is stored outside the checkout in `$XDG_CONFIG_HOME/tessera/nvim-review` (default `~/.config/tessera/nvim-review`). Its content is none or plannotator. `TESSERA_NVIM_REVIEW` overrides it. A missing or invalid setting disables browser review. An older difit setting requires an explicit replacement; setup backs up the setting and preserves it on failed startup checks.
@@ -213,6 +217,8 @@ python3 nvim/.config/nvim/tests/check_portable.py
 cd nvim/.config/nvim
 nvim --headless -u NONE -i NONE -l tests/check_mobile.lua
 nvim --headless -u NONE -i NONE -l tests/check_review_ui.lua
+nvim --headless -u NONE -i NONE -l tests/check_review_notes.lua
+nvim --headless -u NONE -i NONE -l tests/check_last_turn.lua
 nvim --headless -u NONE -i NONE -l tests/check_commits.lua
 ```
 

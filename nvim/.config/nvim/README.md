@@ -206,6 +206,38 @@ Use the usual native **Send Feedback** button. Global/file/line notes go to the 
 
 Native browser settings apply. Use Tessera Review's optional Rex handler to open on the viewing client. See the root installation guide for independent/combined setup, configuration and removal.
 
+## Editor notes
+
+Editor notes work in ordinary files and both sides of a Changes diff, including deleted lines, branch comparisons and selected commits. Save the file first. Select a line or range and press **Note** (`:ReviewNote`, `Space n c`) or use the Note control in the Changes/desktop bar. The form shows the file, line range and original code excerpt. **Save** stores a local draft and sends nothing.
+
+**Notes** (`:ReviewNotes`, `Space n n`, More → Notes) lists unsent drafts for this worktree. Each draft shows its path/range, first line and **Code changed** when the reviewed excerpt no longer matches. Toggle `[x]`/`[ ]` to exclude a draft, then use **Send N** to deliver the selected notes as one batch to the explicitly assigned agent. The recipient appears in the Notes title. Without an assignment, sending fails closed; choose an agent with `:ReviewAgent` or `pln agent`.
+
+The phone form uses the full width and large Save/Cancel targets; Notes and Send use the existing three-row action cards. No keyboard is required. If delivery is unconfirmed, **Retry delivery** reuses the same native receipt and idempotency key. Saving never sends, drafts survive Neovim closure, and the original anchor is never moved silently. Plannotator drafts remain separate.
+
+Editor notes require Tessera Review (`pln`) but not browser review or a running browser. Last Turn iteration capture is separate and is not implied by these controls.
+
+## Last Turn
+
+Connect one supported harness adapter explicitly; the hooks are not installed by
+the editor installer. Codex uses `adapters/codex/hooks.json` from Tessera
+Review. OpenCode uses `adapters/opencode/tessera-last-turn.js` in its local
+plugin directory. The adapter captures only when the hook/session id exactly
+matches this worktree's Tessera assignment.
+
+**Changes → Last Turn** opens the current or latest iteration. While it runs,
+the patch refreshes and keeps the cursor/view position; completion freezes the
+result. **Files** jumps to a changed file's patch section and **History** lists
+retained iterations. A following iteration appears as **New changes** and does
+not replace the open review. On the phone the patch uses the full-width Changes
+area and large More/toolbar controls.
+
+Snapshots use a throwaway Git index and are stored as self-contained patches
+outside the repository. The real index, HEAD, branch, refs and worktree files
+are not changed, and no commit is created. States are Running, Completed,
+Stopping, Interrupted, Failed and Incomplete. `boundary: unverified` means the
+selected harness sequence has not been certified for every path; it does not
+imply exactly-once processing or immutable Git protection. See [Last Turn](https://github.com/naqswell/tessera-review/blob/main/docs/last-turn.md).
+
 ## Images, PDF, and Markdown
 
 Open files through Explorer or Find.

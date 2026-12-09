@@ -407,7 +407,7 @@ function M.git(mode, revision, root, title)
     saved = { files = {}, layout = ui.diff_layout }; state.review = saved
   end
   saved.mode, saved.root, saved.revision, saved.title = mode, root, revision, title
-  local cmd = { 'git', '-C', root }
+  local cmd = { 'git', '-C', root, '-c', 'core.quotepath=false' }
   if mode == 'history' then
     vim.list_extend(cmd, { 'log', '--no-color', '-n', '20', '-p', '--no-ext-diff', '--', api.nvim_buf_get_name(state.buf) })
   else
@@ -486,6 +486,15 @@ function M.menu(section)
     add('Open files (' .. M.file_count() .. ')', function() M.buffers(function() M.menu('general') end) end)
     add('Changes mode', ui.change_mode)
     add('Commits', ui.commits)
+    if ui.last_turn_available() then
+      add(ui.last_turn_label(), ui.last_turn)
+      add('Last Turn history', ui.last_turn_history)
+    end
+    if require('last_turn').is_current() then add('Last Turn files', ui.last_turn_files) end
+    if ui.review_notes_available() then
+      add('Add note', ui.review_note)
+      add(ui.review_notes_label(), ui.review_notes)
+    end
     add('Changes', ui.diff)
     add('Compare branches', ui.compare_branches)
     if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
@@ -1045,8 +1054,15 @@ function M.toolbar(state)
     add('terminal_interrupt', 'Ctrl-C'); add('terminal_paste', 'Paste'); add('diff', 'Changes'); add('find', 'Find')
   elseif state.kind == 'compare' or state.kind == 'working' or state.kind == 'staged' or state.kind == 'history' then
     add('change_mode', 'Mode'); add('compare_branches', 'Branch'); add('staged', 'Staged')
+    if ui.review_notes_available() then add('review_note', 'Note') end
+    if ui.last_turn_available() then add('last_turn', ui.last_turn_label()) end
+  elseif state.kind == 'lastturn' then
+    add('change_mode', 'Mode'); add('last_turn_files', 'Files'); add('last_turn_history', 'History')
+    if ui.review_notes_available() then add('review_notes', ui.review_notes_label()) end
+    if require('last_turn').new_changes_pending() then add('last_turn_new', 'New') end
   else
     add('diff', 'Changes')
+    if ui.review_notes_available() then add('review_note', 'Note'); add('review_notes', ui.review_notes_label()) end
     if state.kind == 'editor' and vim.bo[state.buf].modifiable then add('save', 'Save') end
     add('find', 'Find')
     if state.show_tools then add('toggle_tools', 'Hide') end
@@ -1120,7 +1136,7 @@ function M.leave()
     if valid(state.navigation) then api.nvim_win_close(state.navigation, true) end
     if valid(state.win) then
       if state.kind == 'files' then M.remember_files(state); if tab == current then files = state.files end end
-      if tab == current and state.review and (state.kind == 'working' or state.kind == 'staged' or state.kind == 'compare' or state.kind == 'history') then
+      if tab == current and state.review and (state.kind == 'working' or state.kind == 'staged' or state.kind == 'compare' or state.kind == 'history' or state.kind == 'lastturn') then
         state.review.mobile_view = api.nvim_win_call(state.win, vim.fn.winsaveview)
         if state.review.inline_active and state.review.inline then
           state.review.inline.preview = state.review.mobile_view
@@ -1213,6 +1229,7 @@ function M.set_mode(mode)
   assert(mode == 'auto' or mode == 'mobile' or mode == 'desktop', 'Use auto, mobile or desktop')
   M.mode = mode
   M.update()
+  vim.schedule(function() pcall(require('last_turn').sync_layout) end)
 end
 function M.layout_control()
   local label = M.mode:sub(1, 1):upper() .. M.mode:sub(2)

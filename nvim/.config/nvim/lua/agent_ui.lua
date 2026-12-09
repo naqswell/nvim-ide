@@ -260,6 +260,8 @@ function M.activity_select(line)
 end
 
 function M.back()
+  local last_turn = require('last_turn')
+  if last_turn.is_current() then last_turn.close(); return end
   M.close_inline()
   local current = view()
   if current then
@@ -627,6 +629,9 @@ function M.close_window(id)
   else api.nvim_win_close(id, false) end
 end
 function M.tabline()
+  local last_turn = require('last_turn')
+  local last_turn_line = last_turn.tabline()
+  if last_turn_line then return last_turn_line end
   if view() then
     local current = view().cur_layout
     local toggle = diff_ready(view()) and (current.name == 'diff2_horizontal' or current.name == 'diff2_vertical')
@@ -640,6 +645,8 @@ function M.tabline()
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
       .. (M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
+      .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@[ ' .. M.review_notes_label() .. ' ]%X ' or '')
+      .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@[ ' .. M.last_turn_label() .. ' ]%X ' or '')
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.edit_file@ ' .. responsive.button_label('Edit file') .. ' %X' or '')
       .. '%@v:lua.AgentUI.back@ ' .. responsive.button_label('Back') .. ' × %X'
   end
@@ -683,7 +690,10 @@ function M.winbar()
     local path = name == '' and 'Untitled' or (vim.fs.relpath(M.workspace_root or vim.fn.getcwd(), name) or vim.fn.fnamemodify(name, ':~'))
     label = ' %<' .. path:gsub('/', ' › '):gsub('%%', '%%%%') .. ' %m'
   end
-  return label .. require('media_preview').controls(buf, win)
+  return label .. (M.review_notes_available() and
+    ('%@v:lua.AgentUI.review_note@ Note %X' .. '%@v:lua.AgentUI.review_notes@ ' .. M.review_notes_label() .. ' %X') or '')
+    .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@ ' .. M.last_turn_label() .. ' %X' or '')
+    .. require('media_preview').controls(buf, win)
     .. (vim.bo[buf].filetype == 'image' and '' or close_label(win))
 end
 function M.restore_tree()
@@ -874,6 +884,10 @@ local function review(mode, revision, root, title)
   end
 end
 function M.restore_review(state)
+  if state.mode == 'lastturn' then
+    require('last_turn').open_id(state.id)
+    return
+  end
   M.diff_layout = state.layout
   M.review_path = state.selected and vim.fs.joinpath(state.root, state.selected) or nil
   if state.mode == 'history' then
@@ -906,12 +920,17 @@ function M.staged() if responsive.active() then responsive.git('staged') else re
 -- All comparisons stay in Changes; reuse the existing mouse/phone picker.
 function M.change_mode()
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
-  responsive.actions({
+  local entries = {
     { label = 'Working', action = M.diff },
     { label = 'Staged', action = M.staged },
     { label = 'Branch', action = M.compare_branches },
     { label = 'Commits', action = M.commits },
-  }, 'Changes', M.more)
+  }
+  if M.last_turn_available() then
+    entries[#entries + 1] = { label = M.last_turn_label(), action = M.last_turn }
+    entries[#entries + 1] = { label = 'Last Turn history', action = M.last_turn_history }
+  end
+  responsive.actions(entries, 'Changes', M.more)
 end
 function M.commits(offset, root, tip)
   if view() and not view().nulled and not diff_ready(view()) then M.feedback('Changes are still loading; try again in a moment'); return end
@@ -992,6 +1011,8 @@ end
 function M.refresh_browser_review()
   if #api.nvim_list_uis() == 0 then return end
   if responsive.active() then responsive.update() else M.show_activity() end
+  require('review_notes').refresh()
+  require('last_turn').refresh()
   vim.cmd.redrawtabline()
 end
 function M.browser_review_available()
@@ -999,6 +1020,16 @@ function M.browser_review_available()
   return root and require('browser_review').available(root, revisions, M.refresh_browser_review) or false
 end
 function M.review_inbox() vim.cmd('ReviewInbox') end
+function M.review_note() require('review_notes').compose(vim.fn.mode():find('^[vV\22]') ~= nil) end
+function M.review_notes() require('review_notes').list() end
+function M.review_notes_label() return require('review_notes').label() end
+function M.review_notes_available() return require('review_notes').available() end
+function M.last_turn() require('last_turn').open_latest() end
+function M.last_turn_history() require('last_turn').history() end
+function M.last_turn_files() require('last_turn').files() end
+function M.last_turn_new() require('last_turn').new_changes_action() end
+function M.last_turn_label() return require('last_turn').label() end
+function M.last_turn_available() return require('last_turn').available() end
 function M.inbox_available() return require('browser_review').provider() == 'plannotator' end
 function M.browser_review()
   local root, revisions = M.browser_review_context()
@@ -1109,7 +1140,8 @@ function M.inline_winbar()
   return ' %<Inline%=%@v:lua.AgentUI.diff_columns@[ ' .. (wide and '↔ ' or '') .. 'Columns ]%X '
     .. '%@v:lua.AgentUI.diff_stack@[ ' .. (wide and '↕ ' or '') .. 'Stack ]%X '
     .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. M.browser_review_label(not wide) .. ' ]%X ' or '')
-    .. (wide and M.inbox_available() and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
+    .. (M.inbox_available() and wide and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
+    .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@ ' .. M.review_notes_label() .. ' %X ' or '')
     .. '%@v:lua.AgentUI.close_inline@%#AgentCloseButton#[ × ]%*%X'
 end
 function M.inline_select(index)
@@ -1320,18 +1352,32 @@ function M.build_menu()
   for _, key in ipairs({ 'files', 'find', 'search', 'terminal' }) do
     add('General', labels[key], 'AgentUI.' .. key .. '()')
   end
+  if M.review_notes_available() then
+    add('General', 'Add note', 'AgentUI.review_note()')
+    add('General', M.review_notes_label(), 'AgentUI.review_notes()')
+  end
+  if M.last_turn_available() then
+    add('General', M.last_turn_label(), 'AgentUI.last_turn()')
+    add('General', 'Last Turn history', 'AgentUI.last_turn_history()')
+    if require('last_turn').is_current() then add('General', 'Last Turn files', 'AgentUI.last_turn_files()') end
+  end
   add('General', 'Layout', 'AgentLayout.layout_menu()')
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
   add('Git', 'Changes mode', 'AgentUI.change_mode()')
   add('Git', 'Commits', 'AgentUI.commits()')
+  if M.last_turn_available() then
+    add('Git', M.last_turn_label(), 'AgentUI.last_turn()')
+    add('Git', 'Last Turn history', 'AgentUI.last_turn_history()')
+  end
   add('Git', 'Compare branches', 'AgentUI.compare_branches()')
   if M.browser_review_available() then add('Git', M.browser_review_label() .. ' in browser', 'AgentUI.browser_review()') end
   if require('browser_review').provider() == 'plannotator' then add('Git', 'Review history (Inbox)', 'AgentUI.review_inbox()') end
   if view() then
     for _, key in ipairs({ 'prev', 'next', 'edit_file', 'layout', 'back' }) do add('Review', labels[key], 'AgentUI.' .. key .. '()') end
     add('Review', 'Inline diff', 'AgentUI.inline_diff()')
+    if M.review_notes_available() then add('Review', 'Add note', 'AgentUI.review_note()') end
   end
 end
 function M.more()
@@ -1344,7 +1390,8 @@ function M.render()
     local cursor = api.nvim_win_get_cursor(state.win)
     local pdf = vim.b[api.nvim_win_get_buf(state.win)].media_pdf
     local buf = api.nvim_win_get_buf(state.win)
-    local labels = { files = 'Files', terminal = 'Terminal', working = 'Working changes', staged = 'Staged changes', history = 'File history' }
+    local labels = { files = 'Files', terminal = 'Terminal', working = 'Working changes', staged = 'Staged changes', history = 'File history',
+      lastturn = 'Last Turn' }
     local text = state.kind == 'compare' and state.compare_title or labels[state.kind]
     if not text then
       text = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ':t')
@@ -1375,6 +1422,8 @@ end
 function M.setup()
   _G.AgentUI = M
   preview.setup()
+  require('review_notes').setup()
+  require('last_turn').setup()
   require('gitsigns').setup({
     signs = { add = { text = '│' }, change = { text = '│' }, delete = { text = '_' } },
     current_line_blame = false,
@@ -1530,6 +1579,7 @@ function M.setup()
   })
   api.nvim_create_autocmd('CursorHold', { group = group, callback = function() vim.schedule(M.refresh_browser_review) end })
   responsive.setup(M)
+  vim.schedule(function() require('review_notes').refresh() end)
 end
 
 return M
