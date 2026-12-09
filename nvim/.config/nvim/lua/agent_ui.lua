@@ -640,7 +640,7 @@ function M.tabline()
     local title = M.review and M.review.tab == api.nvim_get_current_tabpage() and M.review.title
       or ('Changes · ' .. vim.fn.fnamemodify(vim.fn.getcwd(), ':t'))
     return '%#BufferLineBufferSelected# %<' .. title:gsub('%%', '%%%%')
-      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Mode') .. ' %X'
+      .. '%#BufferLineFill#%=' .. toggle .. '%@v:lua.AgentUI.change_mode@ ' .. responsive.button_label('Scope') .. ' %X'
       .. '%@v:lua.AgentUI.staged@ ' .. responsive.button_label('Staged') .. ' %X'
       .. (vim.o.columns > 90 and '%@v:lua.AgentUI.compare_branches@[ ' .. responsive.button_label('Branch') .. ' ]%X ' or '')
       .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. responsive.button_label(M.browser_review_label()) .. ' ]%X ' or '')
@@ -1383,7 +1383,7 @@ function M.build_menu()
   add('General', 'Codex usage', 'AgentUI.codex_usage()')
   add('General', 'Claude usage', 'AgentUI.claude_usage()')
   for _, key in ipairs({ 'diff', 'staged', 'history' }) do add('Git', labels[key], 'AgentUI.' .. key .. '()') end
-  add('Git', 'Changes mode', 'AgentUI.change_mode()')
+  add('Git', 'Review scope', 'AgentUI.change_mode()')
   add('Git', 'Commits', 'AgentUI.commits()')
   if M.last_turn_available() then
     add('Git', M.last_turn_label(), 'AgentUI.last_turn()')

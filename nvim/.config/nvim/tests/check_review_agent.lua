@@ -32,6 +32,24 @@ local ok,err=pcall(function()
  choose(true);wait('return AgentLayout.popup~=nil');lua('AgentLayout.dismiss(false)');wait('return agent_done==false')
  choose(true);wait('return AgentLayout.popup~=nil');lua('AgentLayout.select_menu(7)');wait('return agent_done==true')
  assert(vim.json.decode(table.concat(vim.fn.readfile(state))).current==vim.NIL)
+
+ -- A remembered but disconnected session must not launch a failing review silently.
+ vim.fn.writefile({ vim.json.encode({ current = { to = { host = 'codex', session = '99999999-stale' } },
+   agents = { { host = 'codex', session = '11111111-aaaa' }, { host = 'codex', session = '22222222-bbbb' } } }) }, state)
+ choose(false);wait('return AgentLayout.popup~=nil')
+ assert(lua('return AgentLayout.popup.title')=='Assigned agent not connected')
+ assert(lua('return AgentLayout.popup.entries[3].label')=='Inspect only')
+ assert(lua('return AgentLayout.popup.entries[4].label')=='Cancel')
+ lua('AgentLayout.select_menu(7)');wait('return agent_done==true')
+ assert(vim.json.decode(table.concat(vim.fn.readfile(state))).current==vim.NIL)
+
+ -- With no connected agents, stale assignment still offers local inspection and cancel.
+ vim.fn.writefile({ vim.json.encode({ current = { to = { host = 'codex', session = '99999999-stale' } }, agents = {} }) }, state)
+ choose(false);wait('return AgentLayout.popup~=nil')
+ assert(lua('return AgentLayout.popup.entries[1].label')=='Inspect only')
+ assert(lua('return AgentLayout.popup.entries[2].label')=='Cancel')
+ lua('AgentLayout.select_menu(1)');wait('return agent_done==true')
+ assert(vim.json.decode(table.concat(vim.fn.readfile(state))).current==vim.NIL)
 end)
 pcall(rpc,'nvim_command','qa!');vim.fn.jobwait({child},3000);vim.fn.delete(root,'rf');assert(ok,err)
 print('PASS: explicit distinct recipients, large phone choices, retained binding, cancellation and inspect-only')

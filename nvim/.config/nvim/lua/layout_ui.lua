@@ -9,7 +9,8 @@ local icons = {
   Files = '▤', File = '▤', Find = '⌕', ['Find file'] = '⌕', ['Find files'] = '⌕',
   Search = '⌕', ['Search project'] = '⌕', Changes = '⑂', ['Staged changes'] = '⑂',
   Branch = '⑂', ['Compare branches'] = '⑂', Git = '⑂', Staged = '⑂', ['File history'] = '↶', ['Edit file'] = '✎',
-  Review = '↗', ['Inbox'] = '✉', Plannotator = '↗', ['Plannotator in browser'] = '↗',
+  Review = '↗', ['Review scope'] = '▷', ['Changes mode'] = '▷', Unpushed = '⇡', Uncommitted = '●',
+  Working = '⑂', Commits = '↶', ['Inbox'] = '✉', Plannotator = '↗', ['Plannotator in browser'] = '↗',
   Terminal = '>_', Term = '>_', More = '⋯', Save = '↓', ['Save as'] = '↓',
   Editor = '‹', Code = '‹', Back = '‹', Up = '↑', ['Parent folder'] = '↑',
   Path = '⧉', ['Copy full path'] = '⧉', ['Copy relative path'] = '⧉', Copy = '⧉',
@@ -30,6 +31,7 @@ local icons = {
 }
 function M.icon(label)
   return icons[label] or (label:match('^Notes') and '✎')
+    or (label:match('^Open files') and '▤') or (label:match('^Send notes') and '↗')
     or (label:match('^Last Turn') and '◷')
     or (label:match('^New changes') and '!')
     or (label:match('^Running') and '●')
@@ -519,21 +521,14 @@ function M.menu(section)
     title = 'General actions'
     if state.kind ~= 'editor' and state.kind ~= 'files' and M.chrome(state).navigation == 0 then add('Editor', ui.editor) end
     add('Open files (' .. M.file_count() .. ')', function() M.buffers(function() M.menu('general') end) end)
-    add('Changes mode', ui.change_mode)
-    add('Commits', ui.commits)
-    if ui.last_turn_available() then
-      add(ui.last_turn_label(), ui.last_turn)
-      add('Last Turn history', ui.last_turn_history)
-    end
-    if require('last_turn').is_current() then add('Last Turn files', ui.last_turn_files) end
+    add('Changes', ui.diff)
+    add('Review scope', ui.change_mode)
+    if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
     if ui.review_notes_available() then
       add('Add note', ui.review_note)
       add(ui.review_notes_label(), ui.review_notes)
       add('Send notes', ui.review_send)
     end
-    add('Changes', ui.diff)
-    add('Compare branches', ui.compare_branches)
-    if ui.browser_review_available() then add(ui.browser_review_label(true), ui.browser_review) end
     if require('browser_review').provider() == 'plannotator' then add('Inbox', ui.review_inbox) end
     add('Find file', ui.find)
     add('Files', ui.files)
@@ -717,7 +712,7 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
     icons = { ui = { selected = '', unselected = '' } },
     formatters = { selected = { show_always = true, unselected = false } },
     format = function(item, picker)
-      return { { M.button_lines(item.text, api.nvim_win_get_width(picker.list.win.win), item.icon)[item.part] } }
+      return { { M.button_lines(item.text, api.nvim_win_get_width(picker.list.win.win), item.icon, false, 'left')[item.part] } }
     end,
     sort = { fields = { 'idx' } },
     layout = { hidden = { 'input', 'preview' }, layout = {
@@ -798,7 +793,7 @@ function M.short_name(text, width)
   end
   return left .. '…' .. right
 end
-function M.button_lines(text, width, icon, icon_on_top)
+function M.button_lines(text, width, icon, icon_on_top, align)
   local inner = math.max(1, width - 2)
   if icon and not icon_on_top and vim.fn.strdisplaywidth(icon .. ' ' .. text) <= inner then text, icon = icon .. ' ' .. text, nil end
   if vim.fn.strdisplaywidth(text) > inner then
@@ -811,8 +806,14 @@ function M.button_lines(text, width, icon, icon_on_top)
     local space = inner - vim.fn.strdisplaywidth(icon)
     top = string.rep('─', math.floor(space / 2)) .. icon .. string.rep('─', math.ceil(space / 2))
   end
+  local left, right
+  if align == 'left' then
+    left, right = 1, math.max(0, padding - 1)
+  else
+    left, right = math.floor(padding / 2), math.ceil(padding / 2)
+  end
   return { '┌' .. top .. '┐',
-    '│' .. string.rep(' ', math.floor(padding / 2)) .. text .. string.rep(' ', math.ceil(padding / 2)) .. '│',
+    '│' .. string.rep(' ', left) .. text .. string.rep(' ', right) .. '│',
     '└' .. string.rep('─', inner) .. '┘' }
 end
 draw_buttons = function(controls, width)

@@ -88,16 +88,16 @@ local ok, err = pcall(function()
   lua("AgentLayout.menu('general')")
   wait('return AgentLayout.popup~=nil')
   local mode_index = lua([[for i,e in ipairs(AgentLayout.popup.entries) do
-    if e.label=='Changes mode' then return i end end]])
+    if e.label=='Review scope' then return i end end]])
   lua('AgentLayout.select_menu(...)', (mode_index - 1) * lua('return AgentLayout.popup.card_height') + 1)
   choose('Commits'); choose('Older commits'); choose(selected:sub(1,7))
   wait([[local s=AgentLayout.state();return s.kind=='compare' and s.review.title:match('^Commit ')
     and table.concat(vim.api.nvim_buf_get_lines(s.patch,0,-1,false),'\n'):find('+SELECTED',1,true)]])
   rpc('nvim_ui_try_resize', 24, 24)
   lua("AgentLayout.menu('general')")
-  assert(lua([[local modes,commits=false,false;for _,e in ipairs(AgentLayout.popup.entries) do
-    modes=modes or e.action==AgentUI.change_mode;commits=commits or e.action==AgentUI.commits end
-    return modes and commits and AgentLayout.popup.card_height==3]]), 'Narrow phone lacks mode/commits or large targets')
+  assert(lua([[local modes=false;for _,e in ipairs(AgentLayout.popup.entries) do
+    modes=modes or e.action==AgentUI.change_mode end
+    return modes and AgentLayout.popup.card_height==3]]), 'Narrow phone lacks Review scope or large targets')
   lua('AgentLayout.dismiss(false)')
   assert(git('rev-parse', 'HEAD') == head)
   assert(vim.deep_equal(index, vim.fn.readblob(root .. '/.git/index')), 'Real index changed')

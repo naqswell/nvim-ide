@@ -49,8 +49,16 @@ function M.choose_agent(root, feedback, done, force)
         feedback('No agent connection confirmed; final feedback stays local unless a worktree agent is assigned')
         done(true); return
       end
-      if not force and type(state.current) == 'table' then done(true); return end
-      if #state.agents == 0 then feedback('No connected agent for this repository; use pln agent after connecting it'); done(true); return end
+      local current = type(state.current) == 'table' and state.current or nil
+      local connected = false
+      if current then
+        local to = current.to or current
+        for _, agent in ipairs(state.agents or {}) do
+          if agent.host == to.host and agent.session == to.session then connected = true; break end
+        end
+      end
+      if not force and connected then done(true); return end
+      local stale = current and not connected
       local entries = {}
       local function assign(args)
         query(args, { cwd = root, text = true, timeout = 15000 }, function(saved)
@@ -58,13 +66,21 @@ function M.choose_agent(root, feedback, done, force)
           done(saved.code == 0)
         end)
       end
-      for _, agent in ipairs(state.agents) do
+      for _, agent in ipairs(state.agents or {}) do
         entries[#entries + 1] = { label = agent.host .. ' · ' .. agent.session:sub(1, 8)
           .. (agent.label and ' · ' .. agent.label or ''),
           action = function() assign({ 'pln', 'agent', agent.host, agent.session }) end }
       end
       entries[#entries + 1] = { label = 'Inspect only', action = function() assign({ 'pln', 'agent', '--clear' }) end }
-      require('layout_ui').actions(entries, 'Send feedback to', nil, nil, nil, function(confirmed)
+      if stale then
+        entries[#entries + 1] = { label = 'Cancel', action = function() done(false) end }
+      end
+      if #(state.agents or {}) == 0 and not stale then
+        feedback('No connected agent for this repository; use pln agent after connecting it')
+        done(true); return
+      end
+      require('layout_ui').actions(entries, stale and 'Assigned agent not connected' or 'Send feedback to',
+        nil, nil, nil, function(confirmed)
         if not confirmed then done(false) end
       end)
     end)
@@ -159,6 +175,8 @@ function M.open(root, revisions, feedback, opts)
           if parsed and type(decision) == 'table' and type(decision.tessera) == 'table' then
             feedback(decision.tessera.status == 'accepted' and 'Feedback sent to the assigned agent'
               or 'Delivery not confirmed; :BrowserReviewResult has the saved receipt')
+          elseif result.code ~= 0 and text:find('assigned agent is not connected', 1, true) then
+            feedback('Assigned agent is not connected · use :ReviewAgent to choose or Inspect only')
           else feedback(('Plannotator exited %d; :BrowserReviewResult shows its output'):format(result.code)) end
         end))
       if not ok then M.running[key] = nil; feedback('Cannot start Plannotator: ' .. tostring(process)); return end

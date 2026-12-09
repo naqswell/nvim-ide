@@ -81,21 +81,20 @@ local ok, err = pcall(function()
     assert(lua('return review_call[2][1]')==head and lua('return review_call[2][2]')==base, 'Border click lost comparison')
     lua("AgentLayout.menu('general')")
     wait('return AgentLayout.popup~=nil')
-    assert(lua([[local found=false;local branch=false;local note=false;local notes=false;local lastturn=false;local mode=false
+    assert(lua([[local found=false;local note=false;local notes=false;local mode=false
       for _,e in ipairs(AgentLayout.popup.entries) do
-        if e.action==AgentUI.compare_branches then branch=true end
         if e.action==AgentUI.change_mode then mode=true end
         if e.action==AgentUI.review_inbox then assert(e.label=='Inbox');found=true end
         if e.action==AgentUI.review_note then note=true end
         if e.action==AgentUI.review_notes then notes=true end
-        if e.action==AgentUI.last_turn then lastturn=true end
-      end;return found and branch and mode and note and notes and lastturn]]), 'Missing compact review actions')
+      end;return found and mode and note and notes]]), 'Missing compact review actions')
     lua('AgentLayout.dismiss(false)')
     lua('AgentUI.change_mode()')
     wait('return AgentLayout.popup~=nil')
     assert(lua([[local labels={};local actions={}
       for _,e in ipairs(AgentLayout.popup.entries) do labels[#labels+1]=e.label;actions[#actions+1]=e.action end
-      return actions[1]==AgentUI.last_turn and actions[2]==AgentUI.unpushed and actions[3]==AgentUI.uncommitted]]),
+      return actions[1]==AgentUI.last_turn and actions[2]==AgentUI.unpushed and actions[3]==AgentUI.uncommitted
+        and vim.tbl_contains(actions, AgentUI.compare_branches)]]),
       'Last Turn, Unpushed and Uncommitted are not adjacent scope variants')
     lua('AgentLayout.dismiss(false)')
   end
