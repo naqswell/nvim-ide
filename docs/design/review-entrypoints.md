@@ -43,8 +43,8 @@ often in More rather than on the first toolbar row.
 
 ### Quick comment
 
-- Select code and press **Note**; write and **Save draft**.
-- A visible **Notes N** badge remains the draft inbox.
+- Select code and press **Add note**; write and **Save draft**.
+- A visible **Notes N** badge remains the draft inbox; `Notes 0` means the list is empty. **Add note** creates a new draft.
 - **Send N** (or `ReviewSend` / `Space n S`, or More → **Send notes**) opens one
   confirmation showing the exact recipient, selected/total count and any
   `Code changed` / `Code unavailable` warnings.

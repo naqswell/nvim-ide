@@ -38,6 +38,7 @@ local groups = {
   SpellLocal = { underline = true }, SpellRare = { underline = true },
   AgentActivity = {}, AgentActivityActive = { reverse = true, bold = true },
   AgentCloseButton = { reverse = true, bold = true },
+  AgentWinBarButton = { bold = true },
   AgentTabClose = { bold = true },
   NeoTreeCursorLine = { reverse = true },
 }

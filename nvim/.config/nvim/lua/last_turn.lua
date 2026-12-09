@@ -168,7 +168,7 @@ local function refresh_desktop(turn)
     local running = M.open.status == 'running' or M.open.status == 'stopping'
     vim.wo[M.open.win].winbar = ' Last Turn ' .. ui().badge(open_status() or '',
       running and 'running' or (M.open.status == 'completed' and 'completed' or 'muted'))
-    .. ' %@v:lua.AgentUI.change_mode@[ Scope ]%X '
+    .. ' %#AgentWinBarButton#%@v:lua.AgentUI.change_mode@[ Scope ]%X%* '
   end
   if saved and win and api.nvim_win_is_valid(win) then
     api.nvim_win_call(win, function()
@@ -326,7 +326,7 @@ function M.desktop_open(turn)
   local running = M.open.status == 'running' or M.open.status == 'stopping'
     vim.wo[M.open.win].winbar = ' Last Turn ' .. ui().badge(open_status() or '',
       running and 'running' or (M.open.status == 'completed' and 'completed' or 'muted'))
-    .. ' %@v:lua.AgentUI.change_mode@[ Scope ]%X '
+    .. ' %#AgentWinBarButton#%@v:lua.AgentUI.change_mode@[ Scope ]%X%* '
   M.open.win = api.nvim_get_current_win()
   vim.keymap.set('n', 'q', M.close, { buffer = M.open.buf, desc = 'Close Last Turn' })
   vim.keymap.set('n', '<Esc>', M.close, { buffer = M.open.buf, desc = 'Close Last Turn' })

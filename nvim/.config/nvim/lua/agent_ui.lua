@@ -669,8 +669,12 @@ function M.tab_offset()
   end
   return areas
 end
+local function winbar_button(action, label)
+  return '%#AgentWinBarButton#%@v:lua.AgentUI.' .. action .. '@[ ' .. label .. ' ]%X%*'
+end
 local function close_label(win)
-  local button = api.nvim_win_get_config(win).relative ~= '' and '%#AgentCloseButton#[ × ]%*' or ' × '
+  local button = api.nvim_win_get_config(win).relative ~= '' and '%#AgentCloseButton#[ × ]%*'
+    or '%#AgentWinBarButton#[ × ]%*'
   return '%=' .. '%' .. win .. '@v:lua.AgentUI.close_window@' .. button .. '%X'
 end
 function M.winbar()
@@ -679,9 +683,11 @@ function M.winbar()
   if api.nvim_win_get_config(win).relative ~= '' then return '' end
   local buf = api.nvim_win_get_buf(win)
   if vim.bo[buf].filetype == 'neo-tree' then
-    return ' EXPLORER%=%@v:lua.AgentUI.find@ ⌕ %X' .. '%' .. win .. '@v:lua.AgentUI.tree_add@ + %X'
-      .. '%' .. win .. '@v:lua.AgentUI.tree_refresh@ ↻ %X'
-      .. '%' .. win .. '@v:lua.AgentUI.close_window@ × %X'
+    local function tree_button(action, label)
+      return '%#AgentWinBarButton#%' .. win .. '@v:lua.AgentUI.' .. action .. '@[ ' .. label .. ' ]%X%*'
+    end
+    return ' EXPLORER%=' .. tree_button('find', '⌕') .. ' ' .. tree_button('tree_add', '+')
+      .. ' ' .. tree_button('tree_refresh', '↻') .. close_label(win)
   end
   local label = vim.bo[buf].filetype == 'DiffviewFiles' and ' Changes'
     or (vim.bo[buf].buftype == 'terminal' and ' TERMINAL' or ' %<%t %m')
@@ -691,10 +697,11 @@ function M.winbar()
     label = ' %<' .. path:gsub('/', ' › '):gsub('%%', '%%%%') .. ' %m'
   end
   return label .. (M.browser_review_available() and vim.o.columns > 100
-    and '%@v:lua.AgentUI.browser_review@ ' .. responsive.button_label(M.browser_review_label()) .. ' %X' or '')
-    .. (M.review_notes_available() and
-    ('%@v:lua.AgentUI.review_note@ ' .. responsive.button_label('Note') .. ' %X' .. '%@v:lua.AgentUI.review_notes@ ' .. responsive.button_label(M.review_notes_label()) .. ' %X') or '')
-    .. (M.last_turn_available() and '%@v:lua.AgentUI.last_turn@ ' .. responsive.button_label(M.last_turn_label()) .. ' %X' or '')
+    and ' ' .. winbar_button('browser_review', responsive.button_label(M.browser_review_label(true))) or '')
+    .. (M.review_notes_available()
+    and (' ' .. winbar_button('review_note', responsive.button_label('Add note'))
+      .. ' ' .. winbar_button('review_notes', responsive.button_label(M.review_notes_label()))) or '')
+    .. (M.last_turn_available() and ' ' .. winbar_button('last_turn', responsive.button_label(M.last_turn_label())) or '')
     .. require('media_preview').controls(buf, win)
     .. (vim.bo[buf].filetype == 'image' and '' or close_label(win))
 end
@@ -1158,7 +1165,7 @@ function M.inline_winbar()
     .. '%@v:lua.AgentUI.diff_stack@[ ' .. (wide and '↕ ' or '') .. 'Stack ]%X '
     .. (M.browser_review_available() and '%@v:lua.AgentUI.browser_review@[ ' .. M.browser_review_label(not wide) .. ' ]%X ' or '')
     .. (M.inbox_available() and wide and '%@v:lua.AgentUI.review_inbox@[ Inbox ]%X ' or '')
-    .. (M.review_notes_available() and '%@v:lua.AgentUI.review_notes@ ' .. responsive.button_label(M.review_notes_label()) .. ' %X ' or '')
+    .. (M.review_notes_available() and winbar_button('review_notes', responsive.button_label(M.review_notes_label())) .. ' ' or '')
     .. '%@v:lua.AgentUI.close_inline@%#AgentCloseButton#[ × ]%*%X'
 end
 function M.inline_select(index)

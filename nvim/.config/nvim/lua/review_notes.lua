@@ -57,7 +57,7 @@ function M.label()
   local count = M.state.count or 0
   if (M.state.pending_batches or 0) > 0 then return ('Notes %d!'):format(count) end
   if (M.state.changed or 0) > 0 and count > 0 then return ('Notes %d*'):format(count) end
-  return count > 0 and ('Notes ' .. count) or 'Notes'
+  return ('Notes %d'):format(count)
 end
 
 function M.invalidate()

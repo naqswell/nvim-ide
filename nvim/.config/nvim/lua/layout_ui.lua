@@ -24,14 +24,14 @@ local icons = {
   ['Stage hunk at editor cursor'] = '+', ['Blame line'] = '↶',
   ['Show toolbar'] = '▦', ['Hide toolbar'] = '▦', Hide = '▦',
   Auto = '↔', Mobile = '▯', Desktop = '▣',
-  Note = '✎', Notes = '✎', ['Add note'] = '✎', ['Last Turn'] = '◷', Files = '≡',
+  Note = '✎', Notes = '▤', ['Add note'] = '✎', ['Last Turn'] = '◷', Files = '≡',
   History = '↶', ['Last Turn history'] = '↶', ['Last Turn files'] = '≡',
   Running = '●', ['New changes'] = '!', New = '!', Pending = '!', Completed = '✓',
   Interrupted = '■', Failed = '×', Incomplete = '?',
 }
 function M.icon(label)
   return icons[label] or (label:match('· web') and '↗') or (label:match('%(web%)') and '↗')
-    or (label:match('· editor') and '⑂') or (label:match('^Notes') and '✎')
+    or (label:match('· editor') and '⑂') or (label:match('^Notes') and '▤')
     or (label:match('^Open files') and '▤') or (label:match('^Send notes') and '↗')
     or (label:match('^Last Turn') and '◷')
     or (label:match('^New changes') and '!')
@@ -67,6 +67,7 @@ local function define_highlights()
     TesseraNewChanges = 'DiagnosticWarn',
     TesseraCompleted = 'DiagnosticOk',
     TesseraMuted = 'Comment',
+    AgentWinBarButton = 'Title',
   }) do
     pcall(api.nvim_set_hl, 0, name, { link = link, default = true })
   end
@@ -1101,7 +1102,7 @@ function M.toolbar(state)
     add('diff', 'Changes'); add('find', 'Find')
   elseif review_state then
     if ui.review_notes_available() then add('review_notes', ui.review_notes_label()) end
-    if columns >= 60 and ui.review_notes_available() then add('review_note', 'Note') end
+    if columns >= 60 and ui.review_notes_available() then add('review_note', 'Add note') end
     if columns >= 60 and ui.last_turn_available() then add('last_turn', ui.last_turn_label()) end
   elseif state.kind == 'lastturn' then
     add('last_turn_files', 'Files'); add('change_mode', 'Scope'); add('last_turn_history', 'History')
@@ -1110,7 +1111,7 @@ function M.toolbar(state)
   else
     if ui.review_notes_available() then
       add('review_notes', ui.review_notes_label())
-      if columns >= 60 then add('review_note', 'Note') end
+      if columns >= 60 then add('review_note', 'Add note') end
     end
   end
   controls[#controls + 1] = { key = 'more', label = 'More' }
