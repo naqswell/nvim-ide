@@ -53,23 +53,25 @@ often in More rather than on the first toolbar row.
 
 ### Fast review entry
 
-- A **Review** action on an ordinary file always opens working changes
-  (unstaged plus untracked) in stock Plannotator.
-- No remembered comparison is reused for the file entry. Changes remains the
-  explicit comparison picker.
-- **Last Turn** is a separate action with its own status; it is never a hidden
-  fallback for Review.
+- A **Review** action on an ordinary file prefers the current or latest captured
+  **Last Turn** for this worktree. The view names it `Last Turn` and exposes a
+  direct **Scope** action.
+- If no turn has been captured, Review opens **all uncommitted changes**:
+  staged, unstaged and untracked. Explicit `Working` remains the narrower
+  unstaged-only comparison inside Changes.
+- A comparison explicitly selected in Changes is never overridden. Review there
+  uses that exact working/staged/branch/commit/history range.
+- Nothing is substituted silently: the visible title always names the scope.
 - If the chosen comparison has no changes, Review opens the **Review Welcome**
-  sheet instead of disappearing. It says Working contains unstaged and untracked
-  changes only, so agent work that was staged or committed is reached through
-  Choose comparison → Staged / Last commit / Last Turn.
+  sheet instead of disappearing.
 
 ### Phone
 
 - 24 columns: **Review**, **Notes N**, **More**.
 - 32/40 columns: **Files**, **Review**, **Notes N**, **More**.
 - Inbox stays in More. Last Turn keeps its name and shows its running state as a
-  badge; at wider phone widths it may join the first row after Notes.
+  badge; its toolbar exposes **Scope**, so switching to uncommitted or another
+  comparison does not require a hidden fallback.
 - Notes opens with **Send N** at the top, then drafts; pending delivery is a
   separate prominent block.
 - No Mode/Commits detour for the default review path; those actions live in
@@ -86,7 +88,7 @@ often in More rather than on the first toolbar row.
 
 ## Accepted decisions (2026-12-09, three UX reviews)
 
-- **Review from an ordinary file always opens working changes** (unstaged plus untracked), in stock Plannotator. It does not default to Last Turn and does not reuse a remembered comparison for the file entry. Last Turn is a separate control with its own status. An empty working comparison opens Review Welcome with explicit comparison choices instead of hiding Review or silently substituting another range.
+- **Review from an ordinary file prefers Last Turn, then all uncommitted changes.** If a current or latest captured turn exists for this worktree, Review opens that Last Turn view with its status and a direct **Scope** action. Otherwise it opens all uncommitted changes (staged, unstaged and untracked). An explicit comparison selected in Changes is never overridden. The title always names the scope, so this is a visible default rather than a silent substitution or recency guess.
 - **No Save & Send in the form.** The form has `Save draft` and `Cancel`; Save never sends. Cancelling with text asks before discarding it. Sending is a separate `Send N…` action with a confirmation showing recipient, selected/total count, exclusions and `Code changed` / `Code unavailable` warnings. Send is not the initially selected confirmation action; no send is offered without an assigned agent. Pending delivery shows Retry/Discard, not a new Send.
 - **Phone toolbar packing.** At 24 columns the first row is `Review Notes N More`; at 32/40 columns it is `Files Review Notes N More`. Inbox moves to More, and Mode/Branch/Staged stay in More rather than consuming the default review path.
 
@@ -99,8 +101,8 @@ often in More rather than on the first toolbar row.
 ## Implementation slices
 
 1. Notes: Send/Retry at the top, `ReviewSend`, large phone Send notes action. Done.
-2. Review: direct Review from the file winbar/mobile toolbar, working changes by
-   default, no Mode detour. Done.
+2. Review: direct Review from the file winbar/mobile toolbar, Last Turn first
+   with an explicit Scope action, then all uncommitted changes. Done.
 3. Last Turn: direct Note and the same guarded send path; patch-file/history
    actions stay secondary. Done.
 4. Measure/tests: desktop and 24/32/40-column phone checks for tap count and
@@ -119,4 +121,7 @@ often in More rather than on the first toolbar row.
 - Notes and `ReviewSend` both use the same recipient/count/changed-code
   confirmation; no Send appears without an assigned agent. The form uses
   `Save draft`/`Cancel`, with a discard confirmation when text exists.
+- Review from an ordinary file now prefers the captured Last Turn and otherwise
+  opens all uncommitted changes. Explicit comparisons in Changes keep their
+  exact range. Last Turn carries a direct Scope action.
 - Still to validate next: real-device tap-count and software-keyboard checks.

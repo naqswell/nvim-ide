@@ -39,13 +39,24 @@ end
 
 local function body_lines(comparison, root)
   local name = vim.fn.fnamemodify(root, ':t')
-  return {
+  local lines = {
     ' Review · no changes to show',
     ' ' .. (name ~= '' and name or root) .. ' · ' .. comparison,
     '',
-    ' No unstaged or untracked changes here. If the agent already',
-    ' staged or committed its work, choose Staged, Last commit or',
-    ' Last Turn instead.',
+  }
+  if comparison == 'Uncommitted changes' then
+    vim.list_extend(lines, {
+      ' No uncommitted changes here. If the agent committed its work,',
+      ' open Last Turn when captured, or review Last commit.',
+    })
+  else
+    vim.list_extend(lines, {
+      ' No unstaged or untracked changes here. If the agent already',
+      ' staged or committed its work, choose Staged, Last commit or',
+      ' Last Turn instead.',
+    })
+  end
+  vim.list_extend(lines, {
     '',
     ' Tessera reviews saved Git changes. Comments stay in drafts',
     ' until you explicitly send them to the assigned agent.',
@@ -57,7 +68,8 @@ local function body_lines(comparison, root)
     '',
     ' Notes and the browser review stay available from Changes and',
     ' More. Plannotator itself is unchanged.',
-  }
+  })
+  return lines
 end
 
 function M.show(root, revisions, comparison)

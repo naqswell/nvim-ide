@@ -73,6 +73,7 @@ end
 
 local function empty_review(root, revisions, feedback)
   local label = (revisions[1] == 'working' or revisions[1] == nil) and 'Working changes'
+    or revisions[1] == 'uncommitted' and 'Uncommitted changes'
     or revisions[1] == 'staged' and 'Staged changes'
     or ('Comparison ' .. tostring(revisions[1]))
   require('review_welcome').show(root, revisions, label)
@@ -89,6 +90,7 @@ function M.open(root, revisions, feedback)
   local function capture_comparison()
   local cmd = { 'git', '-C', root, 'diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color' }
   if revisions[1] == 'staged' then cmd[#cmd + 1] = '--cached'
+  elseif revisions[1] == 'uncommitted' then cmd[#cmd + 1] = 'HEAD'
   elseif revisions[1] ~= 'working' then
     cmd[#cmd + 1] = revisions[2] or revisions[1] .. '^'
     cmd[#cmd + 1] = revisions[1]
@@ -147,6 +149,7 @@ function M.open(root, revisions, feedback)
     end
     local function select_mode()
       if revisions[1] == 'working' then launch({ '--diff-type', 'unstaged' })
+      elseif revisions[1] == 'uncommitted' then launch({ '--diff-type', 'uncommitted' })
       elseif revisions[1] == 'staged' then launch({ '--diff-type', 'staged' })
       else
         local started, err = pcall(vim.system, { 'git', '-C', root, 'rev-parse', '--revs-only', '--end-of-options', 'HEAD', revisions[1] .. '^{commit}' },
@@ -160,7 +163,7 @@ function M.open(root, revisions, feedback)
       end
     end
     if capture.stdout ~= '' then select_mode()
-    elseif revisions[1] == 'working' then
+    elseif revisions[1] == 'working' or revisions[1] == 'uncommitted' then
       local started, err = pcall(vim.system, { 'git', '-C', root, 'ls-files', '--others', '--exclude-standard' },
         { text = true, timeout = 5000 }, vim.schedule_wrap(function(files)
           if files.code == 0 and files.stdout ~= '' then select_mode()

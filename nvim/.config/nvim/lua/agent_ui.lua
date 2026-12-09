@@ -1008,7 +1008,8 @@ function M.browser_review_context()
       if left.commit then revisions[2] = left.commit end
     end
   end
-  return current and current.adapter.ctx.toplevel or state.root or M.project_root(), revisions
+  return current and current.adapter.ctx.toplevel or state.root or M.project_root(), revisions,
+    current ~= nil or reviewing
 end
 function M.refresh_browser_review()
   if #api.nvim_list_uis() == 0 then return end
@@ -1035,8 +1036,13 @@ function M.last_turn_label() return require('last_turn').label() end
 function M.last_turn_available() return require('last_turn').available() end
 function M.inbox_available() return require('browser_review').provider() == 'plannotator' end
 function M.browser_review()
-  local root, revisions = M.browser_review_context()
+  local root, revisions, explicit = M.browser_review_context()
   if not root then M.feedback(revisions); return end
+  if not explicit then
+    local last_turn = require('last_turn')
+    if last_turn.has_turn() then last_turn.open_latest(); return end
+    revisions = { 'uncommitted' }
+  end
   require('browser_review').open(root, revisions, M.feedback)
 end
 function M.compare_branches()

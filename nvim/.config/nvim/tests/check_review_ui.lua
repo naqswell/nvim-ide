@@ -29,7 +29,15 @@ end
 local ok, err = pcall(function()
   rpc('nvim_ui_attach', 220, 45, { rgb = true })
   lua([[require('browser_review').open=function(root,revs) _G.review_call={root,revs} end]])
-  lua('AgentUI.open_file(...,true);AgentUI.diff()', root .. '/file.txt')
+  lua('AgentUI.open_file(...,true)', root .. '/file.txt')
+  lua('AgentUI.browser_review()')
+  assert(lua('return review_call[2][1]') == 'uncommitted', 'ordinary-file Review did not start from uncommitted changes')
+  lua([[local lt=require('last_turn');local has,open=lt.has_turn,lt.open_latest
+    lt.has_turn=function() return true end;lt.open_latest=function() _G.lastturn_opened=true end
+    review_call=nil;AgentUI.browser_review();lt.has_turn,lt.open_latest=has,open]])
+  assert(lua('return lastturn_opened == true and review_call == nil') == true,
+    'captured Last Turn was not preferred')
+  lua('AgentUI.diff()')
   wait("local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_layout.b:is_file_open()")
   wait('return AgentUI.browser_review_available()')
   assert(lua('return AgentUI.browser_review_label()') == 'Review')
