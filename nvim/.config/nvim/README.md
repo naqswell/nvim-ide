@@ -49,7 +49,7 @@ Auto selects Mobile when the terminal is narrower than 100 columns or shorter th
 It returns to Desktop at 112 columns or more and 26 rows or more.
 The different thresholds prevent repeated switching near the boundary. An open search or dialog delays the return to Desktop until it closes.
 
-The layout uses terminal dimensions, so it adapts to different phones, rotation, zoom, and keyboard-driven resizing. While a menu is open, Left/Right move focus between the menu, toolbar, tabs, bottom navigation and status without closing it; Up/Down move through the focused menu, and Enter activates the focused control. In the toolbar, tabs and bottom navigation, Left/Right move between their controls and Up/Down switch interface elements. In content, Up on the first line enters the toolbar and Down on the last line enters the bottom navigation; in Files, Left on the root folder goes to its parent.
+The layout uses terminal dimensions, so it adapts to different phones, rotation, zoom, and keyboard-driven resizing. While a menu is open, Left/Right move focus between the menu, toolbar, tabs, bottom navigation and status without closing it; Up/Down move through the focused menu, and Enter activates the focused control. In the toolbar, tabs and bottom navigation, Left/Right move between their controls and Up/Down switch interface elements.
 It does not identify a phone model. A short desktop terminal can also trigger Mobile.
 
 In Mobile, one main panel takes the full width:

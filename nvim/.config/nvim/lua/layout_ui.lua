@@ -239,15 +239,6 @@ function M.tree_cards(main)
       bottom:append(card[3], 'NeoTreeIndentMarker')
       return { top, middle, bottom }
     end
-    vim.keymap.set('n', '<Left>', function()
-      local node = tree:get_node()
-      local root = tree:get_nodes()[1]
-      if node and root and node:get_id() == root:get_id() then
-        M.parent()
-      else
-        api.nvim_feedkeys(api.nvim_replace_termcodes('<Left>', true, false, true), 'n', false)
-      end
-    end, { buffer = state.bufnr, desc = 'Collapse, select parent or leave the root' })
     for _, item in ipairs({ { 'j', 1 }, { '<Down>', 1 }, { 'k', -1 }, { '<Up>', -1 } }) do
       local key, direction = item[1], item[2]
       vim.keymap.set('n', key, function()
@@ -938,30 +929,6 @@ function M.focus_activate(state, kind)
   local control = info.controls[index]
   if control then info.activate(control) end
 end
-function M.focus_up()
-  local state = M.state()
-  if not state then return end
-  local current = api.nvim_get_current_win()
-  local target
-  if current == state.toolbar then target = state.tabs
-  elseif current == state.tabs then target = M.popup and M.popup.picker.list.win.win
-  elseif current == state.navigation then target = state.toolbar
-  elseif current == state.status then target = state.navigation
-  elseif current == state.win and vim.fn.line('.') == 1 then target = state.toolbar end
-  if valid(target) then api.nvim_set_current_win(target); M.refresh_focus() end
-end
-function M.focus_down()
-  local state = M.state()
-  if not state then return end
-  local current = api.nvim_get_current_win()
-  local target
-  if current == state.toolbar then target = state.navigation
-  elseif current == state.tabs then target = state.toolbar
-  elseif current == state.navigation then target = state.status
-  elseif current == state.status then target = state.win
-  elseif current == state.win and vim.fn.line('.') == vim.fn.line('$') then target = state.navigation end
-  if valid(target) then api.nvim_set_current_win(target); M.refresh_focus() end
-end
 local function bind_focus(state, kind, win, controls, activate, row_start)
   state.focus_windows = state.focus_windows or {}
   state.focus_bound = state.focus_bound or {}
@@ -974,8 +941,8 @@ local function bind_focus(state, kind, win, controls, activate, row_start)
     vim.keymap.set('n', 'h', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
     vim.keymap.set('n', 'l', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
     vim.keymap.set('n', '<CR>', function() M.focus_activate(state, kind) end, { buffer = buf, desc = 'Activate control' })
-    vim.keymap.set('n', '<Up>', function() M.focus_up() end, { buffer = buf, desc = 'Previous interface element' })
-    vim.keymap.set('n', '<Down>', function() M.focus_down() end, { buffer = buf, desc = 'Next interface element' })
+    vim.keymap.set('n', '<Up>', function() M.focus_cycle(-1) end, { buffer = buf, desc = 'Previous interface element' })
+    vim.keymap.set('n', '<Down>', function() M.focus_cycle(1) end, { buffer = buf, desc = 'Next interface element' })
   end
   M.focus_draw(state, kind)
 end
@@ -1444,16 +1411,6 @@ function M.setup(agent_ui)
   _G.AgentLayout = M
   define_highlights()
   if M.mode ~= 'auto' and M.mode ~= 'mobile' and M.mode ~= 'desktop' then M.mode = 'auto' end
-  for _, item in ipairs({ { '<Up>', -1 }, { '<Down>', 1 } }) do
-    vim.keymap.set('n', item[1], function()
-      local state = M.state()
-      if M.active() and state and api.nvim_get_current_win() == state.win then
-        if item[2] < 0 and vim.fn.line('.') == 1 then M.focus_up(); return '' end
-        if item[2] > 0 and vim.fn.line('.') == vim.fn.line('$') then M.focus_down(); return '' end
-      end
-      return item[1]
-    end, { expr = true, desc = 'Move to interface controls at the edge' })
-  end
   api.nvim_create_user_command('UIMode', function(args)
     if args.args == '' then vim.notify(M.mode .. ' (' .. (M.mobile and 'mobile' or 'desktop') .. ')')
     else M.set_mode(args.args) end
