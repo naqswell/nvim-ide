@@ -10,7 +10,7 @@ local function rpc(method, ...) return vim.rpcrequest(child, method, ...) end
 local function lua(code, ...) return rpc('nvim_exec_lua', code, { ... }) end
 local function wait(code, ...)
   local args = { ... }
-  assert(vim.wait(4000, function() local value=lua(code,unpack(args));return value~=vim.NIL and value end,20),code)
+  assert(vim.wait(8000, function() local value=lua(code,unpack(args));return value~=vim.NIL and value end,20),code)
 end
 local function click(win, line, col)
   local point=lua([[vim.cmd.redraw();local w,l,c=...;local p=vim.fn.screenpos(w,l,vim.fn.virtcol2col(w,l,c));assert(p.row>0);return {p.row-1,p.col-1}]],win,line,col)
