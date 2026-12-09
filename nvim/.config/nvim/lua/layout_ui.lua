@@ -712,6 +712,8 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
   keys['j'] = function() popup.picker.list:move(card_height) end
   keys['k'] = function() popup.picker.list:move(-card_height) end
   keys['<Down>'], keys['<Up>'] = keys.j, keys.k
+  keys['<Tab>'] = function() M.focus_cycle(1) end
+  keys['<S-Tab>'] = function() M.focus_cycle(-1) end
   popup.picker = Snacks.picker({ title = title, items = items, focus = 'list', main = { current = true },
     icons = { ui = { selected = '', unselected = '' } },
     formatters = { selected = { show_always = true, unselected = false } },
@@ -774,6 +776,9 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
       end
     end
     popup.picker.list:update_cursorline()
+    -- Center the cursor inside the first card instead of leaving it on the
+    -- card's top border, which looked like a different item was selected.
+    popup.picker.list:move(math.floor(card_height / 2) + 1, true)
   end
   return popup
 end
@@ -886,6 +891,29 @@ function M.refresh_focus()
   if not state or not state.focus_windows then return end
   for kind in pairs(state.focus_windows) do M.focus_draw(state, kind) end
 end
+function M.focus_targets()
+  local state = M.state()
+  if not state then return {} end
+  local targets = {}
+  local function add(win) if valid(win) then targets[#targets + 1] = win end end
+  if M.popup and M.popup.picker and M.popup.picker.list then add(M.popup.picker.list.win.win) end
+  add(state.toolbar)
+  add(state.tabs)
+  add(state.navigation)
+  add(state.status)
+  add(state.win)
+  return targets
+end
+function M.focus_cycle(delta)
+  local targets = M.focus_targets()
+  if #targets == 0 then return end
+  local current = api.nvim_get_current_win()
+  local index
+  for i, win in ipairs(targets) do if win == current then index = i; break end end
+  index = index and ((index - 1 + delta) % #targets + 1) or (delta > 0 and 1 or #targets)
+  api.nvim_set_current_win(targets[index])
+  M.refresh_focus()
+end
 function M.focus_move(state, kind, delta)
   local info = state.focus_windows and state.focus_windows[kind]
   if not info or #info.controls == 0 then return end
@@ -913,6 +941,8 @@ local function bind_focus(state, kind, win, controls, activate, row_start)
     vim.keymap.set('n', 'h', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
     vim.keymap.set('n', 'l', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
     vim.keymap.set('n', '<CR>', function() M.focus_activate(state, kind) end, { buffer = buf, desc = 'Activate control' })
+    vim.keymap.set('n', '<Tab>', function() M.focus_cycle(1) end, { buffer = buf, desc = 'Next interface element' })
+    vim.keymap.set('n', '<S-Tab>', function() M.focus_cycle(-1) end, { buffer = buf, desc = 'Previous interface element' })
   end
   M.focus_draw(state, kind)
 end
@@ -1389,6 +1419,12 @@ function M.setup(agent_ui)
     group = api.nvim_create_augroup('ResponsiveLayout', { clear = true }), callback = function() vim.schedule(M.update) end,
   })
   api.nvim_create_autocmd('WinEnter', { group = 'ResponsiveLayout', callback = function() vim.schedule(M.refresh_focus) end })
+  for _, key in ipairs({ '<Tab>', '<S-Tab>' }) do
+    vim.keymap.set('n', key, function()
+      if M.active() and M.popup then M.focus_cycle(key == '<Tab>' and 1 or -1); return '' end
+      return key
+    end, { expr = true, desc = 'Switch interface focus while a menu is open' })
+  end
   api.nvim_create_autocmd({ 'BufAdd', 'BufDelete', 'BufFilePost', 'BufModifiedSet', 'BufWritePost' }, {
     group = 'ResponsiveLayout', callback = function(event)
       if event.event == 'BufDelete' then
