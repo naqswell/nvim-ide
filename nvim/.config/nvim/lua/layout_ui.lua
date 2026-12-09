@@ -3,6 +3,7 @@ local api = vim.api
 local toolbar_ns = api.nvim_create_namespace('AgentMobileToolbar')
 local tree_ns = api.nvim_create_namespace('AgentMobileTree')
 local tabs_ns = api.nvim_create_namespace('AgentMobileTabs')
+local panel_ns = api.nvim_create_namespace('AgentMobilePanel')
 local ui
 local draw_buttons
 local icons = {
@@ -69,6 +70,7 @@ local function define_highlights()
     TesseraMuted = 'Comment',
     AgentWinBarButton = 'Title',
     AgentKeyboardFocus = 'Visual',
+    AgentActionPanelSelection = 'Visual',
     SnacksPickerListCursorLine = 'Visual',
   }) do
     pcall(api.nvim_set_hl, 0, name, { link = link, default = true })
@@ -92,8 +94,7 @@ local function is_file(buf)
   return api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == '' and not api.nvim_buf_get_name(buf):match('^diffview://')
 end
 function M.tabs_height() return vim.o.lines < 11 and 2 or 3 end
-function M.chrome(state)
-  state = state or M.state() or { kind = 'editor' }
+local function base_chrome(state)
   local available = math.max(1, vim.o.lines - vim.o.cmdheight - 1)
   local compact = available < 15
   local navigation = state.kind ~= 'editor' and available >= 6 and 3 or 0
@@ -108,6 +109,80 @@ function M.chrome(state)
   local padding = state.kind == 'files' and height >= 3 and height % 3 or 0
   return { compact = compact, tabs = tabs, toolbar = toolbar, top = tabs + toolbar,
     height = height - padding, padding = padding, navigation = navigation }
+end
+-- The action panel is chrome, not an overlay: reserve rows out of the content
+-- area so the editor, toolbar and navigation stay visible and clickable.
+local function panel_metrics(state, base)
+  local data = state.panel_data
+  if not data then return 0 end
+  local header, card = data.base_header_height or data.header_height or 3,
+    data.base_card_height or data.card_height or 3
+  data.header_height, data.card_height = header, card
+  local available, navigation = base.height, base.navigation or 0
+  local function capacity(avail)
+    return math.max(0, avail - (avail >= 8 and 2 or 1))
+  end
+  local function paged(avail, size, head)
+    local visible = math.floor((capacity(avail) - head) / size) * size
+    if visible < size then return nil end
+    return head + visible, visible
+  end
+  local function all(avail, size, head)
+    local wanted = head + #data.entries * size
+    if wanted > capacity(avail) then return nil end
+    return wanted, #data.entries * size
+  end
+  local function choose(avail)
+    if data.layout_menu then
+      -- Layout has only a few choices; prefer keeping all of them on screen.
+      for size = card, 1, -1 do
+        local total, rows = all(avail, size, header)
+        if total then data.card_height = size; return total, rows end
+      end
+      return nil
+    end
+    return paged(avail, card, header)
+  end
+  local total, rows = choose(available)
+  local used_navigation = false
+  -- When cards cannot fit beside the navigation strip, borrow that strip
+  -- rather than shrinking touch targets or covering the content.
+  if not total and navigation > 0 then
+    total, rows = choose(available + navigation)
+    used_navigation = total ~= nil
+  end
+  if not total and card > 1 then
+    data.card_height, card = 1, 1
+    total, rows = choose(available)
+    if not total and navigation > 0 then
+      total, rows = choose(available + navigation)
+      used_navigation = total ~= nil
+    end
+  end
+  if not total and header > 1 then
+    data.header_height, header = 1, 1
+    total, rows = choose(available)
+    if not total and navigation > 0 then
+      total, rows = choose(available + navigation)
+      used_navigation = total ~= nil
+    end
+  end
+  if used_navigation then
+    base.navigation, base.height = 0, available + navigation
+  end
+  data.rows_visible, data.panel_height = rows or 0, total or 0
+  return total or 0
+end
+function M.chrome(state)
+  state = state or M.state() or { kind = 'editor' }
+  local chrome = base_chrome(state)
+  local panel = panel_metrics(state, chrome)
+  chrome.panel = panel
+  if panel > 0 then
+    chrome.height = math.max(1, chrome.height - panel)
+    chrome.padding = 0
+  end
+  return chrome
 end
 local function geometry(state)
   local chrome = M.chrome(state)
@@ -183,6 +258,7 @@ function M.decorate(state)
   vim.wo[state.win].winhighlight = 'Normal:Normal,NormalNC:Normal'
   M.tabs(state)
   M.toolbar(state)
+  M.panel(state)
   M.navigation(state)
   M.status(state)
   M.tree_cards(state)
@@ -239,12 +315,31 @@ function M.tree_cards(main)
       bottom:append(card[3], 'NeoTreeIndentMarker')
       return { top, middle, bottom }
     end
+    vim.keymap.set('n', '<Left>', function()
+      local active = M.state()
+      if not M.mobile or not active or active.win ~= api.nvim_get_current_win() then
+        api.nvim_feedkeys(api.nvim_replace_termcodes('<Left>', true, false, true), 'n', false); return
+      end
+      local node, nodes = tree:get_node(), tree:get_nodes()
+      if node and nodes[1] and node:get_id() == nodes[1]:get_id() then
+        M.parent()
+      else
+        api.nvim_feedkeys(api.nvim_replace_termcodes('<Left>', true, false, true), 'n', false)
+      end
+    end, { buffer = state.bufnr, desc = 'Collapse, select parent or leave the root' })
     for _, item in ipairs({ { 'j', 1 }, { '<Down>', 1 }, { 'k', -1 }, { '<Up>', -1 } }) do
       local key, direction = item[1], item[2]
       vim.keymap.set('n', key, function()
         local active = M.state()
         if not M.mobile or not active or active.win ~= api.nvim_get_current_win() then
           api.nvim_feedkeys(api.nvim_replace_termcodes(key, true, false, true), 'n', false); return
+        end
+        local node, nodes = tree:get_node(), tree:get_nodes()
+        if node and nodes[1] and node:get_id() == nodes[1]:get_id() and direction < 0 then
+          M.focus_toolbar(); return
+        end
+        if node and nodes[#nodes] and node:get_id() == nodes[#nodes]:get_id() and direction > 0 then
+          M.focus_navigation(); return
         end
         for _ = 1, vim.v.count1 do
           local _, first, last = tree:get_node()
@@ -346,7 +441,14 @@ function M.ensure()
     M.decorate(state)
   end
   if api.nvim_win_get_config(previous).relative == '' then
-    stop_input(); api.nvim_set_current_win(state.win)
+    stop_input()
+    -- An empty mobile buffer has nothing to edit: start on the toolbar so
+    -- arrow keys immediately have an explicit owner.
+    if M.mobile and state.kind == 'editor' and api.nvim_buf_get_name(state.buf) == '' and valid(state.toolbar) then
+      api.nvim_set_current_win(state.toolbar)
+    else
+      api.nvim_set_current_win(state.win)
+    end
   end
   if review_state then M.git(review_state.mode, review_state.revision, review_state.root, review_state.title) end
   if browser then M.files() end
@@ -596,7 +698,7 @@ function M.file_count()
 end
 function M.draw_menu_header()
   local popup = M.popup
-  if not popup or popup.picker.closed or not valid(popup.header_win) then return end
+  if not popup or (popup.picker and popup.picker.closed) or not valid(popup.header_win) then return end
   local list, controls = popup.picker.list, {}
   if popup.layout_menu then
     local width = api.nvim_win_get_width(popup.header_win)
@@ -661,6 +763,7 @@ function M.section_general() M.menu('general') end
 function M.dismiss(restore_input)
   local popup = M.popup
   if not popup then return end
+  if popup.panel then M.panel_close(popup, false, restore_input ~= false); return end
   popup.restore_input = restore_input ~= false
   popup.picker:close()
 end
@@ -672,6 +775,16 @@ end
 function M.menu_next()
   local popup = M.popup
   if not popup then return end
+  if popup.panel then
+    local count = #popup.entries * popup.card_height
+    if count <= popup.rows_visible then return end
+    popup.top = popup.top + popup.rows_visible
+    if popup.top > count then popup.top = 1 end
+    popup.selected = math.floor((popup.top - 1) / popup.card_height) + 1
+    M.panel_render(M.state())
+    M.draw_menu_header()
+    return
+  end
   local list = popup.picker.list
   local next_item = list.top + list:height()
   if next_item > list:count() then next_item = 1 end
@@ -681,7 +794,200 @@ end
 function M.layout_card_height()
   return math.max(1, math.min(3, math.floor((vim.o.lines - vim.o.cmdheight - 2) / 3)))
 end
-function M.actions(entries, title, back, layout_menu, section, on_close)
+local function panel_window(state, key, row, height, focusable)
+  local win = state[key]
+  local config = { relative = 'editor', row = row, col = 0, width = vim.o.columns, height = height,
+    border = 'none', style = 'minimal', focusable = focusable, mouse = true, zindex = 60 }
+  if not valid(win) then
+    local buf = api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = 'wipe'
+    vim.bo[buf].filetype = key == 'panel_header' and 'agent-mobile-panel-header' or 'agent-mobile-panel'
+    win = api.nvim_open_win(buf, false, config)
+    state[key] = win
+    vim.w[win].agent_mobile_menu = true
+    vim.w[win].agent_mobile_panel = true
+    for option, value in pairs({ winbar = '', wrap = false, number = false, relativenumber = false,
+      signcolumn = 'no', foldcolumn = '0', statuscolumn = '', cursorline = false,
+      winhighlight = key == 'panel_header' and 'Normal:AgentActivity,NormalNC:AgentActivity'
+        or 'Normal:Normal,NormalNC:Normal' }) do
+      vim.wo[win][option] = value
+    end
+  else
+    local actual = api.nvim_win_get_config(win)
+    if actual.width ~= config.width or actual.row ~= config.row or actual.height ~= config.height then
+      api.nvim_win_set_config(win, config)
+    end
+  end
+  return win
+end
+function M.panel(state)
+  local data = state and state.panel_data
+  if not data then
+    if state and valid(state.panel_header) then pcall(api.nvim_win_close, state.panel_header, true) end
+    if state and valid(state.panel_list) then pcall(api.nvim_win_close, state.panel_list, true) end
+    if state then state.panel_header, state.panel_list = nil, nil end
+    return
+  end
+  local chrome = M.chrome(state)
+  if (data.panel_height or 0) <= 0 then return end
+  local row = chrome.top + chrome.height
+  local header = panel_window(state, 'panel_header', row, data.header_height, false)
+  local list = panel_window(state, 'panel_list', row + data.header_height, data.rows_visible, true)
+  data.header_win, data.win = header, list
+  local list_buf = api.nvim_win_get_buf(list)
+  if not vim.b[list_buf].agent_mobile_panel_keys then
+    vim.b[list_buf].agent_mobile_panel_keys = true
+    for _, item in ipairs({ { '<Down>', 1 }, { 'j', 1 }, { '<Up>', -1 }, { 'k', -1 } }) do
+      local key, delta = item[1], item[2]
+      vim.keymap.set('n', key, function() M.panel_move(delta) end,
+        { buffer = list_buf, desc = 'Move between panel actions' })
+    end
+    vim.keymap.set('n', '<Left>', M.focus_toolbar, { buffer = list_buf, desc = 'Focus the toolbar' })
+    vim.keymap.set('n', '<Right>', M.focus_toolbar, { buffer = list_buf, desc = 'Focus the toolbar' })
+    vim.keymap.set('n', '<CR>', M.panel_activate, { buffer = list_buf, desc = 'Run the selected action' })
+    vim.keymap.set('n', '<Esc>', function() M.dismiss() end, { buffer = list_buf, desc = 'Close the action panel' })
+    local function mouse()
+      local pos = vim.fn.getmousepos()
+      local current = M.popup
+      if not current or not current.panel or pos.winid ~= list or pos.line == 0 then
+        return ui.mouse('left', false)
+      end
+      M.ignore_release = true
+      return '<Cmd>lua AgentLayout.select_menu(' .. (pos.line + current.top - 1) .. ')<CR>'
+    end
+    for _, key in ipairs({ '<LeftMouse>', '<2-LeftMouse>', '<3-LeftMouse>', '<4-LeftMouse>' }) do
+      vim.keymap.set('n', key, mouse, { buffer = list_buf, expr = true })
+    end
+  end
+  local list_stub = {
+    win = { win = list }, top = data.top,
+    count = function() return #data.entries * data.card_height end,
+    height = function() return data.rows_visible end,
+    idx2row = function(_, index) return index - (data.top - 1) end,
+    row2idx = function(_, list_row) return list_row + (data.top - 1) end,
+    get = function(_, index) return index >= 1 and index <= #data.entries * data.card_height end,
+    view = function(_, first) data.top = math.max(1, first or 1); M.panel_render(M.state()) end,
+    move = function(_, delta) M.panel_move(delta > 0 and 1 or -1) end,
+  }
+  data.picker = data.picker or {}
+  data.picker.list = list_stub
+  data.picker.closed, data.picker.shown = false, true
+  data.picker.input = { win = { valid = function() return false end } }
+  data.picker.preview = { win = { valid = function() return false end } }
+  data.picker.layout = { root = { win = header } }
+  data.picker.action = function(_, name) if name == 'confirm' then M.panel_activate() end end
+  M.draw_menu_header()
+  M.panel_render(state)
+end
+function M.panel_render(state)
+  local data = M.popup
+  state = state or M.state()
+  if not data or not data.panel or not valid(data.win) or not state or state.panel_data ~= data then return end
+  local width = api.nvim_win_get_width(data.win)
+  local count = #data.entries * data.card_height
+  local visible = math.max(data.card_height, data.rows_visible or data.card_height)
+  local first = (data.selected - 1) * data.card_height + 1
+  if first < data.top then data.top = first end
+  if first + data.card_height - 1 > data.top + visible - 1 then
+    data.top = first + data.card_height - visible
+  end
+  data.top = math.max(1, data.top)
+  if data.card_height > 1 then data.top = math.floor((data.top - 1) / data.card_height) * data.card_height + 1 end
+  data.top = math.min(data.top, math.max(1, count - visible + 1))
+  local lines = {}
+  for row = 1, visible do
+    local index = data.top + row - 1
+    if index <= count then
+      local entry = data.entries[math.ceil(index / data.card_height)]
+      local part = data.card_height == 1 and 2 or 3 - data.card_height + ((index - 1) % data.card_height + 1)
+      lines[#lines + 1] = M.button_lines(entry.label, width, entry.icon, false, 'left')[part]
+    else
+      lines[#lines + 1] = string.rep(' ', width)
+    end
+  end
+  local buf = api.nvim_win_get_buf(data.win)
+  if not vim.deep_equal(api.nvim_buf_get_lines(buf, 0, -1, false), lines) then
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modifiable = false
+    vim.bo[buf].modified = false
+  end
+  api.nvim_buf_clear_namespace(buf, panel_ns, 0, -1)
+  local selected_row = first - (data.top - 1)
+  if selected_row >= 1 and selected_row <= visible then
+    for row = selected_row, math.min(visible, selected_row + data.card_height - 1) do
+      api.nvim_buf_set_extmark(buf, panel_ns, row - 1, 0,
+        { line_hl_group = 'AgentActionPanelSelection', priority = 200 })
+    end
+  end
+  local cursor = selected_row + math.floor((data.card_height - 1) / 2)
+  if cursor >= 1 and cursor <= visible then pcall(api.nvim_win_set_cursor, data.win, { cursor, 0 }) end
+  data.picker.list.top = data.top
+end
+function M.panel_move(delta)
+  local data = M.popup
+  if not data or not data.panel then return end
+  data.selected = math.max(1, math.min(#data.entries, (data.selected or 1) + delta))
+  M.panel_render(M.state())
+end
+function M.panel_activate()
+  local data = M.popup
+  if not data or not data.panel or not data.selected then return end
+  M.select_menu((data.selected - 1) * data.card_height + 1)
+end
+function M.focus_panel()
+  local data = M.popup
+  if data and data.panel and valid(data.win) then api.nvim_set_current_win(data.win) end
+end
+function M.panel_close(popup, confirmed, restore)
+  if not popup or not popup.panel then return end
+  local state = M.state()
+  if state and state.panel_data == popup then state.panel_data = nil end
+  if M.popup == popup then M.popup = nil end
+  if valid(popup.header_win) then pcall(api.nvim_win_close, popup.header_win, true) end
+  if valid(popup.win) then pcall(api.nvim_win_close, popup.win, true) end
+  if state then state.panel_header, state.panel_list = nil, nil end
+  local origin = popup.origin
+  popup.restore_input = restore ~= false
+  if popup.on_close then pcall(popup.on_close, confirmed == true or popup.confirmed == true) end
+  vim.schedule(function()
+    if restore ~= false and valid(origin) and api.nvim_win_get_tabpage(origin) == api.nvim_get_current_tabpage() then
+      pcall(api.nvim_set_current_win, origin)
+    end
+    if popup.restore_input ~= false and popup.terminal and valid(origin)
+      and api.nvim_get_current_win() == origin then resume_input(origin) end
+    if state and M.states[api.nvim_get_current_tabpage()] == state then M.decorate(state) end
+    M.update()
+  end)
+end
+local snacks_actions
+function M.panel_actions(entries, title, back, layout_menu, section, on_close)
+  local state = M.state()
+  if not state or not valid(state.win) then
+    return snacks_actions(entries, title, back, layout_menu, section, on_close)
+  end
+  M.dismiss(false)
+  stop_input()
+  local header_height = layout_menu and 1 or 3
+  local card_height = layout_menu and M.layout_card_height()
+    or math.max(1, math.min(3, vim.o.lines - vim.o.cmdheight - 1 - header_height))
+  local items = {}
+  for _, entry in ipairs(entries) do
+    items[#items + 1] = { label = entry.label, action = entry.action,
+      icon = entry.icon or (title and title:match('^Open files') and icons.File) or M.icon(entry.label) }
+  end
+  if #items == 0 then items[1] = { label = 'No open files', icon = icons.File, action = function() end } end
+  local popup = { panel = true, title = title, entries = items, back = back, origin = api.nvim_get_current_win(),
+    terminal = vim.bo.buftype == 'terminal', layout_menu = layout_menu, section = section,
+    header_height = header_height, card_height = card_height,
+    base_header_height = header_height, base_card_height = card_height,
+    top = 1, selected = 1, rows_visible = card_height, on_close = on_close }
+  state.panel_data, M.popup = popup, popup
+  M.decorate(state)
+  M.focus_panel()
+  return popup
+end
+snacks_actions = function(entries, title, back, layout_menu, section, on_close)
   M.dismiss(false)
   local popup = { title = title, entries = entries, back = back, origin = api.nvim_get_current_win(), terminal = vim.bo.buftype == 'terminal', layout_menu = layout_menu, section = section }
   stop_input()
@@ -782,10 +1088,34 @@ function M.actions(entries, title, back, layout_menu, section, on_close)
   end
   return popup
 end
+-- Mobile uses a real bottom panel so the layout stays visible and edits keep
+-- their ordinary arrows; the desktop picker remains its compact submenu.
+function M.actions(entries, title, back, layout_menu, section, on_close)
+  if not M.mobile or not M.state() then
+    return snacks_actions(entries, title, back, layout_menu, section, on_close)
+  end
+  return M.panel_actions(entries, title, back, layout_menu, section, on_close)
+end
 function M.select_menu(index)
-  if not M.popup or not M.popup.picker.list:get(index) then return end
-  M.popup.picker.list:move(index, true, true)
-  M.popup.picker:action('confirm')
+  local popup = M.popup
+  if not popup then return end
+  if popup.panel then
+    local entry = popup.entries[math.floor((index - 1) / popup.card_height) + 1]
+    if not entry then return end
+    popup.selected = math.floor((index - 1) / popup.card_height) + 1
+    popup.confirmed = true
+    M.panel_close(popup, true, false)
+    vim.schedule(function()
+      entry.action()
+      vim.schedule(function()
+        if vim.bo.buftype == 'prompt' then resume_input(api.nvim_get_current_win()) end
+      end)
+    end)
+    return
+  end
+  if not popup.picker.list:get(index) then return end
+  popup.picker.list:move(index, true, true)
+  popup.picker:action('confirm')
 end
 function M.buffers(back)
   local entries = {}
@@ -882,8 +1212,11 @@ function M.focus_draw(state, kind)
   local control = info.controls[index]
   if not control or not control.first then return end
   for row = 0, 2 do
-    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, control.first - 1,
-      { end_col = control.last, hl_group = 'AgentKeyboardFocus', priority = 300 })
+    local line = api.nvim_buf_get_lines(buf, info.row_start + row, info.row_start + row + 1, false)[1] or ''
+    local first = #vim.fn.strcharpart(line, 0, control.first - 1)
+    local last = #vim.fn.strcharpart(line, 0, control.last)
+    api.nvim_buf_set_extmark(buf, focus_ns, info.row_start + row, first,
+      { end_col = last, hl_group = 'AgentKeyboardFocus', priority = 300 })
   end
 end
 function M.refresh_focus()
@@ -896,7 +1229,8 @@ function M.focus_targets()
   if not state then return {} end
   local targets = {}
   local function add(win) if valid(win) then targets[#targets + 1] = win end end
-  if M.popup and M.popup.picker and M.popup.picker.list then add(M.popup.picker.list.win.win) end
+  if M.popup and M.popup.panel then add(M.popup.win)
+  elseif M.popup and M.popup.picker and M.popup.picker.list then add(M.popup.picker.list.win.win) end
   add(state.toolbar)
   add(state.tabs)
   add(state.navigation)
@@ -913,6 +1247,20 @@ function M.focus_cycle(delta)
   index = index and ((index - 1 + delta) % #targets + 1) or (delta > 0 and 1 or #targets)
   api.nvim_set_current_win(targets[index])
   M.refresh_focus()
+end
+function M.focus_toolbar()
+  local state = M.state()
+  if not state then return end
+  local target = valid(state.toolbar) and state.toolbar
+    or (valid(state.navigation) and state.navigation)
+    or (valid(state.status) and state.status)
+    or state.win
+  if valid(target) then api.nvim_set_current_win(target) end
+end
+function M.focus_navigation()
+  local state = M.state()
+  local target = state and (valid(state.navigation) and state.navigation or state.status)
+  if valid(target) then api.nvim_set_current_win(target) end
 end
 function M.focus_move(state, kind, delta)
   local info = state.focus_windows and state.focus_windows[kind]
@@ -934,12 +1282,24 @@ local function bind_focus(state, kind, win, controls, activate, row_start)
   state.focus_bound = state.focus_bound or {}
   state.focus_windows[kind] = { win = win, controls = controls, activate = activate, row_start = row_start or 0 }
   local buf = api.nvim_win_get_buf(win)
+  local function move(delta)
+    -- With the panel open, the toolbar edge hands focus back to the panel.
+    if kind == 'toolbar' and M.popup and M.popup.panel then
+      local info = state.focus_windows.toolbar
+      local total = info and #info.controls or #controls
+      local index = state.chrome_focus and state.chrome_focus.toolbar or 1
+      if (delta < 0 and index <= 1) or (delta > 0 and index >= total) then
+        M.focus_panel(); return
+      end
+    end
+    M.focus_move(state, kind, delta)
+  end
   if state.focus_bound[kind] ~= buf then
     state.focus_bound[kind] = buf
-    vim.keymap.set('n', '<Left>', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
-    vim.keymap.set('n', '<Right>', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
-    vim.keymap.set('n', 'h', function() M.focus_move(state, kind, -1) end, { buffer = buf, desc = 'Previous control' })
-    vim.keymap.set('n', 'l', function() M.focus_move(state, kind, 1) end, { buffer = buf, desc = 'Next control' })
+    vim.keymap.set('n', '<Left>', function() move(-1) end, { buffer = buf, desc = 'Previous control' })
+    vim.keymap.set('n', '<Right>', function() move(1) end, { buffer = buf, desc = 'Next control' })
+    vim.keymap.set('n', 'h', function() move(-1) end, { buffer = buf, desc = 'Previous control' })
+    vim.keymap.set('n', 'l', function() move(1) end, { buffer = buf, desc = 'Next control' })
     vim.keymap.set('n', '<CR>', function() M.focus_activate(state, kind) end, { buffer = buf, desc = 'Activate control' })
     vim.keymap.set('n', '<Up>', function() M.focus_cycle(-1) end, { buffer = buf, desc = 'Previous interface element' })
     vim.keymap.set('n', '<Down>', function() M.focus_cycle(1) end, { buffer = buf, desc = 'Next interface element' })
@@ -1280,6 +1640,9 @@ function M.leave()
   local current = api.nvim_get_current_tabpage()
   local terminal, initial, review, files
   for tab, state in pairs(M.states) do
+    if valid(state.panel_header) then pcall(api.nvim_win_close, state.panel_header, true) end
+    if valid(state.panel_list) then pcall(api.nvim_win_close, state.panel_list, true) end
+    state.panel_header, state.panel_list, state.panel_data = nil, nil, nil
     if valid(state.tabs) then api.nvim_win_close(state.tabs, true) end
     if valid(state.status) then api.nvim_win_close(state.status, true) end
     if valid(state.toolbar) then api.nvim_win_close(state.toolbar, true) end
@@ -1320,6 +1683,11 @@ function M.leave()
     end
     if state.patch and api.nvim_buf_is_valid(state.patch) then api.nvim_buf_delete(state.patch, { force = true }) end
   end
+  if M.popup and M.popup.panel then
+    local popup = M.popup
+    M.popup = nil
+    if popup.on_close then pcall(popup.on_close, false) end
+  end
   M.states = {}
   vim.o.showtabline = M.saved_tabline or 2
   if M.saved_cmdheight then vim.o.cmdheight = M.saved_cmdheight end
@@ -1346,7 +1714,7 @@ function M.update()
   local input = vim.fn.mode()
   local previous_win = api.nvim_get_current_win()
   local transition = M.mobile ~= compact
-  if M.popup and M.popup.picker.shown and not M.popup.picker.closed then
+  if M.popup and not M.popup.panel and M.popup.picker.shown and not M.popup.picker.closed then
     M.popup.win, M.popup.header_win = M.popup.picker.list.win.win, M.popup.picker.layout.root.win
     -- The pinned Snacks version does not pass Neovim's mouse window option.
     if valid(M.popup.header_win) and not api.nvim_win_get_config(M.popup.header_win).mouse then
@@ -1354,7 +1722,9 @@ function M.update()
     end
     M.draw_menu_header()
   end
-  if M.mobile and not compact and api.nvim_win_get_config(0).relative ~= '' and not vim.w.agent_mobile_main then
+  local mobile_chrome = vim.w.agent_mobile_main or vim.w.agent_mobile_toolbar or vim.w.agent_mobile_tabs
+    or vim.w.agent_mobile_navigation or vim.w.agent_mobile_status or vim.w.agent_mobile_panel
+  if M.mobile and not compact and api.nvim_win_get_config(0).relative ~= '' and not mobile_chrome then
     M.ensure(); ui.picker_headers(); return
   end
   if M.mobile and not compact then

@@ -380,14 +380,20 @@ local ok, err = pcall(function()
   header('More')
   wait("return AgentLayout.popup and vim.fn.mode() == 'n'")
   assert(lua('return not AgentLayout.popup.picker.input.win:valid() and not AgentLayout.popup.picker.preview.win:valid()'), 'menu shows input or preview')
-  request('nvim_input_mouse','left','press','',0,9,2)
-  vim.wait(40,function() return false end)
-  request('nvim_input_mouse','left','release','',0,9,2)
-  wait('return AgentLayout.popup == nil')
-  assert(lua("return vim.fn.mode()=='n'"),'outside tap activated the file behind the popup')
-  wait("for _,w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if vim.w[w].agent_mobile_menu then return false end end; return true")
+  -- The panel is non-modal chrome: content and toolbar stay on screen,
+  -- with the panel below the content rather than over it.
+  assert(lua([[local s=AgentLayout.state(); local p=AgentLayout.popup; local c=AgentLayout.chrome(s)
+    local top=vim.api.nvim_win_get_position(p.win)[1]
+    local main=vim.api.nvim_win_get_position(s.win)[1]
+    return p.panel and vim.api.nvim_win_is_valid(s.win) and vim.api.nvim_win_get_height(s.win)>=1
+      and (not s.toolbar or vim.api.nvim_win_is_valid(s.toolbar))
+      and top >= main + vim.api.nvim_win_get_height(s.win)
+      and vim.api.nvim_win_get_height(p.win)+vim.api.nvim_win_get_height(p.header_win) <= c.panel]]),
+    'panel overlaps content or hides the toolbar')
   request('nvim_input','<Esc>')
-  wait("return vim.fn.mode() == 'n'")
+  wait('return AgentLayout.popup == nil')
+  wait("for _,w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if vim.w[w].agent_mobile_panel then return false end end; return true")
+  assert(lua("return vim.fn.mode()=='n'"),'closing the panel changed the editing mode')
   header('More'); screen('more-40x12'); choose('Usage')
   assert(lua('return AgentLayout.popup.picker.list:height() % 3 == 0'), 'menu cuts a button in half')
   menu_header('Back',3)
@@ -397,9 +403,8 @@ local ok, err = pcall(function()
   request('nvim_ui_try_resize',40,12)
   wait('return vim.api.nvim_win_get_width(AgentLayout.popup.win) == 40')
   request('nvim_ui_try_resize',120,40)
-  wait('return AgentLayout.active() and AgentLayout.popup and vim.api.nvim_win_get_width(AgentLayout.popup.win) == 64')
-  close_menu()
-  wait('return not AgentLayout.active()')
+  -- The mobile-only bottom panel closes when the layout becomes desktop.
+  wait('return not AgentLayout.active() and AgentLayout.popup == nil')
   request('nvim_ui_try_resize',40,12)
   wait('return AgentLayout.active()')
   local chrome_before=lua([[local s=AgentLayout.state(); return {tabs=s.tabs,tab=vim.api.nvim_win_get_config(s.tabs),

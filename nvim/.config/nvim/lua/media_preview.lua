@@ -17,6 +17,13 @@ function M.popup(name)
 end
 
 local function covered(win)
+  -- A graphic placement cannot be clipped to the shrunk mobile content area;
+  -- hide it while the action panel is open instead of drawing over the panel.
+  local layout = _G.AgentLayout
+  if layout and layout.popup and layout.popup.panel then
+    local state = layout.state()
+    if state and state.win == win then return true end
+  end
   local pos = api.nvim_win_get_position(win)
   local height = api.nvim_win_get_height(win) + vim.fn.getwininfo(win)[1].winbar
   local width = api.nvim_win_get_width(win)
