@@ -1057,8 +1057,8 @@ local function edit_sheet(data, root, included)
     end
     return {
       title = ('Edit drafts · %d of %d included'):format(count, total),
-      subtitle = data.recipient and ('To ' .. target_label(data.recipient))
-        or 'No agent assigned · drafts stay local',
+      subtitle = { data.recipient and ('To ' .. target_label(data.recipient))
+        or 'No agent assigned · drafts stay local' },
       body = body,
       buttons = {
         { label = 'Close', icon = '×', action = function() M.open_sheet(data, root, included) end },
