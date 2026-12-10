@@ -28,6 +28,17 @@ local function fit(text, width)
 end
 
 local function button_row(buttons, width)
+  if width < 32 and #buttons > 1 then
+    local lines, ranges = {}, {}
+    for _, button in ipairs(buttons) do
+      local card = ui().button_lines(button.label, width, button.icon or ui().icon(button.label))
+      local start = #lines + 1
+      for row = 1, 3 do lines[start + row - 1] = card[row] end
+      ranges[#ranges + 1] = { label = button.label, first = 1, last = width, row = start,
+        action = button.action, primary = button.primary }
+    end
+    return lines, ranges
+  end
   local weights, total = {}, 0
   for index, button in ipairs(buttons) do
     weights[index] = button.primary and 1.45 or 1
@@ -83,7 +94,8 @@ local function build(spec)
 
   local body = spec.body or {}
   local buttons = spec.buttons or {}
-  local body_room = math.max(1, height - #lines - 4)
+  local button_rows = (width < 32 and #buttons > 1) and (3 * #buttons) or 3
+  local body_room = math.max(1, height - #lines - button_rows - 3)
   local total = #body
   local max_scroll = math.max(0, total - body_room)
   state.scroll = math.max(0, math.min(state.scroll or 0, max_scroll))
@@ -107,13 +119,14 @@ local function build(spec)
   local below = total - last
   if below > 0 then push(('  ▼ %d more'):format(below), 'Comment') end
 
-  while #lines < height - 3 do push('') end
+  while #lines < height - button_rows do push('') end
   local button_lines, button_ranges = button_row(buttons, width)
   local button_start = #lines + 1
   for _, line in ipairs(button_lines) do lines[#lines + 1] = line end
   for _, range in ipairs(button_ranges) do
+    local base = button_start + (range.row or 1) - 1
     for row = 0, 2 do
-      hits[#hits + 1] = { line = button_start + row, first = range.first,
+      hits[#hits + 1] = { line = base + row, first = range.first,
         last = range.last, action = range.action, primary = range.primary }
     end
   end
@@ -139,8 +152,9 @@ function M.render()
   end
   for _, range in ipairs(button_ranges) do
     if range.primary and range.action then
+      local base = button_start + (range.row or 1) - 1
       for row = 0, 2 do
-        api.nvim_buf_set_extmark(state.buf, ns, button_start + row - 1, range.first - 1, {
+        api.nvim_buf_set_extmark(state.buf, ns, base + row - 1, range.first - 1, {
           end_col = range.last, hl_group = 'AgentWinBarButton',
         })
       end
@@ -179,6 +193,7 @@ function M.close()
   local state = M.state
   M.state = nil
   if not state then return end
+  if state.autocmd then pcall(api.nvim_del_autocmd, state.autocmd) end
   local on_close = state.on_close
   if state.win and api.nvim_win_is_valid(state.win) then pcall(api.nvim_win_close, state.win, true) end
   if state.buf and api.nvim_buf_is_valid(state.buf) then pcall(api.nvim_buf_delete, state.buf, { force = true }) end
@@ -212,6 +227,12 @@ function M.open(builder, opts)
   vim.wo[win].winhighlight = 'Normal:NormalFloat,WinBar:Title'
   M.state = { buf = buf, win = win, origin = origin, builder = builder,
     width = width, height = height, mobile = mobile, scroll = 0, on_close = opts.on_close }
+  local state = M.state
+  state.autocmd = api.nvim_create_autocmd('WinClosed', {
+    callback = function(args)
+      if M.state == state and tonumber(args.match) == state.win then M.close() end
+    end,
+  })
   vim.keymap.set('n', '<LeftMouse>', click, { buffer = buf, desc = 'Choose sheet action' })
   vim.keymap.set('n', '<Esc>', function() M.close() end, { buffer = buf, desc = 'Close sheet' })
   vim.keymap.set('n', 'q', function() M.close() end, { buffer = buf, desc = 'Close sheet' })

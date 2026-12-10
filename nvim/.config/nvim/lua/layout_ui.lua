@@ -33,7 +33,7 @@ function M.icon(label)
   return icons[label] or (label:match('· web') and '↗') or (label:match('%(web%)') and '↗')
     or (label:match('· editor') and '⑂') or (label:match('^Notes') and '▤')
     or (label:match('^Drafts') and '▤')
-    or (label:match('^Open files') and '▤') or (label:match('^Send notes') and '↗')
+    or (label:match('^Open files') and '▤') or (label:match('^Send drafts') and '↗')
     or (label:match('^Last Turn') and '◷')
     or (label:match('^New changes') and '!')
     or (label:match('^Running') and '●')
@@ -532,7 +532,7 @@ function M.menu(section)
     if ui.review_notes_available() then
       add('Add note', ui.review_note)
       add(ui.review_notes_label(), ui.review_notes)
-      add('Send notes', ui.review_send)
+      add('Send drafts', ui.review_send)
     end
     if require('browser_review').provider() == 'plannotator' then add('Inbox · web', ui.review_inbox) end
     add('Find file', ui.find)

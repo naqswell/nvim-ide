@@ -1,7 +1,7 @@
 -- Editor notes: desktop files, Diffview sides, phone patch mapping and Notes UI.
 local root = vim.fn.tempname()
 vim.fn.mkdir(root .. '/bin', 'p')
-local list_file, input_file, send_file, log_file = root .. '/list.json', root .. '/input.json', root .. '/send.json', root .. '/calls.log'
+local list_file, input_file, send_file, log_file, agent_fail = root .. '/list.json', root .. '/input.json', root .. '/send.json', root .. '/calls.log', root .. '/agent-fail'
 vim.fn.writefile({ vim.json.encode({
   version = 1, worktree = root,
   recipient = { host = 'codex', session = '12345678-session' },
@@ -14,7 +14,7 @@ vim.fn.writefile({ '#!/usr/bin/python3', 'import json,os,sys',
   'a=sys.argv[1:];open(os.environ["NOTE_LOG"],"a").write(json.dumps(a)+"\\n")',
   'if a[:2]==["note","list"]:print(open(os.environ["NOTE_LIST"]).read())',
   'elif a[:2]==["note","add"]:open(os.environ["NOTE_INPUT"],"w").write(sys.stdin.read());print(json.dumps({"draft":{"id":"draft-1"}}))',
-  'elif a[:2]==["agent","--json"]:print(json.dumps({"agents":[{"host":"codex","session":"12345678-session"}]}))',
+  'elif a[:2]==["agent","--json"]:sys.exit(1) if os.path.exists(os.environ["NOTE_AGENT_FAIL"]) else print(json.dumps({"agents":[{"host":"codex","session":"12345678-session"}]}))',
   'elif a[:2]==["note","update"]:print(json.dumps({"draft":{}}))',
   'elif a[:2]==["note","send"]:open(os.environ["NOTE_SEND"],"w").write(sys.stdin.read());print(json.dumps({"status":"accepted","count":1}))',
   'elif a[:2]==["note","retry"]:print(json.dumps({"status":"accepted","count":1}))',
@@ -33,7 +33,7 @@ vim.fn.writefile({ 'BASE', 'NEW', 'third', 'fourth' }, root .. '/file.txt')
 local child = vim.fn.jobstart({ vim.v.progpath, '--embed', '--headless', '-i', 'NONE' }, {
   rpc = true, cwd = root, env = { NVIM_UI = 'desktop', TESSERA_NVIM_REVIEW = 'none',
     NOTE_LIST = list_file, NOTE_INPUT = input_file, NOTE_SEND = send_file, NOTE_LOG = log_file,
-    PATH = root .. '/bin:' .. vim.env.PATH },
+    NOTE_AGENT_FAIL = agent_fail, PATH = root .. '/bin:' .. vim.env.PATH },
 })
 local function rpc(method, ...) return vim.rpcrequest(child, method, ...) end
 local function lua(code, ...) return rpc('nvim_exec_lua', code, { ... }) end
@@ -128,7 +128,7 @@ local ok, err = pcall(function()
   lua('TesseraNotes.send_note()')
   wait_json(input_file)
   wait('return require("notes_panel").active()')
-  wait([[local p=require('notes_panel');return p.active() and p.state.spec.subtitle[2]:find('1 of 2 included',1,true)~=nil]])
+  wait([[local p=require('notes_panel');return p.active() and #p.state.spec.subtitle==2 and p.state.spec.subtitle[2]:find('1 of 2 included',1,true)~=nil]])
   assert(labels():find('Send 1 note', 1, true), 'Send note must send only the current comment')
   lua('require("notes_panel").activate("Send 1 note")')
   local single = wait_json(send_file)
@@ -141,11 +141,11 @@ local ok, err = pcall(function()
   wait('return require("notes_panel").active()')
   wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
   lua([[require('notes_panel').state.spec.body[1].action()]])
-  wait([[local p=require('notes_panel');return p.active() and p.state.spec.subtitle[2]:find('0 of 1 included',1,true)~=nil]])
+  wait([[local p=require('notes_panel');return p.active() and #p.state.spec.subtitle==2 and p.state.spec.subtitle[2]:find('0 of 1 included',1,true)~=nil]])
   assert(not labels():find('Send'), 'empty selection must not offer Send')
   assert(labels():find('Edit drafts', 1, true), 'empty selection must offer Edit drafts')
   lua([[require('notes_panel').state.spec.body[1].action()]])
-  wait([[local p=require('notes_panel');return p.state.spec.subtitle[2]:find('1 of 1 included',1,true)~=nil]])
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2 and p.state.spec.subtitle[2]:find('1 of 1 included',1,true)~=nil]])
   lua('require("notes_panel").close()')
 
   write_list({ version = 1, worktree = root, drafts = { draft }, pending = {} })
@@ -176,6 +176,56 @@ local ok, err = pcall(function()
   lua('require("notes_panel").activate("Keep pending")')
   wait([[local p=require('notes_panel');return p.state.spec.title:find('Pending delivery',1,true)~=nil]])
   lua('require("notes_panel").close()')
+
+  -- A failed connectivity probe is disconnected, not silently healthy.
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' }, drafts = { draft }, pending = {} })
+  vim.fn.writefile({}, agent_fail)
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==3 and p.state.spec.subtitle[3]:find('disconnected',1,true)~=nil]])
+  assert(labels():find('Send anyway', 1, true), 'disconnected sheet must require Send anyway')
+  assert(labels():find('Reassign…', 1, true), 'disconnected sheet must offer Reassign')
+  vim.fn.delete(agent_fail)
+  lua('require("notes_panel").close()')
+
+  -- Discard leaves drafts unselected, so Drafts must not re-include them.
+  local unselected = vim.deepcopy(draft)
+  unselected.selected = false
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' },
+    drafts = { unselected }, pending = {} })
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2 and p.state.spec.subtitle[2]:find('0 of 1 included',1,true)~=nil]])
+  assert(not labels():find('Send'), 'unselected discard must not be one tap from resend')
+  lua('require("notes_panel").close()')
+
+  -- Closing the sheet by any other window command must clear panel state.
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  local panel_win = lua('return require("notes_panel").state.win')
+  rpc('nvim_win_close', panel_win, true)
+  wait('return require("notes_panel").active()==false')
+
+  -- An actions popup closing must not disarm cleanup for the composer.
+  lua('TesseraNotes.compose()')
+  wait('return TesseraNotes.form~=nil')
+  lua('vim.api.nvim_buf_set_lines(TesseraNotes.form.text_buf,0,-1,false,{"Keep me"})')
+  lua('TesseraNotes.cancel()')
+  wait('return AgentLayout.popup~=nil')
+  local form_win = lua('return TesseraNotes.form.text_win')
+  rpc('nvim_win_close', form_win, true)
+  wait('return TesseraNotes.form==nil')
+
+  -- Editing a draft shows Save changes, never Send note.
+  lua('require("notes_panel").close()')
+  lua('TesseraNotes.edit_draft(...)', draft, root)
+  wait('return TesseraNotes.form~=nil')
+  assert(lua('return TesseraNotes.form.ranges.send==nil'), 'edit form must not offer Send note')
+  assert(table.concat(lua('return vim.api.nvim_buf_get_lines(TesseraNotes.form.footer_buf,0,-1,false)'), '\n'):find('Save changes', 1, true),
+    'edit form must offer Save changes')
+  lua('TesseraNotes.close()')
 
   lua('AgentUI.diff()')
   wait([[local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_entry.path=='file.txt' and v.cur_layout.b and v.cur_layout.b:is_file_open() and vim.api.nvim_buf_line_count(v.cur_layout.b.file.bufnr)>=4]])
@@ -216,6 +266,8 @@ local ok, err = pcall(function()
   vim.fn.delete(send_file)
   write_list({ version = 1, worktree = root,
     recipient = { host = 'codex', session = '12345678-session' }, drafts = { draft }, pending = {} })
+  rpc('nvim_ui_try_resize', 40, 24)
+  wait('return vim.o.columns==40 and vim.o.lines==24')
   lua('TesseraNotes.list()')
   wait('return require("notes_panel").active()')
   wait([[local p=require('notes_panel');return p.active() and #p.state.spec.subtitle==2]])
@@ -224,6 +276,18 @@ local ok, err = pcall(function()
   for _, line in ipairs(lua('return vim.api.nvim_buf_get_lines(require("notes_panel").state.buf,0,-1,false)')) do
     assert(vim.fn.strdisplaywidth(line) <= lua('return vim.o.columns'), 'sheet line clipped')
   end
+  local tablet = lua([[local p=require('notes_panel').state;return {start=p.button_start,height=p.height,count=#p.buttons,width=p.width}]])
+  local tablet_rows = tablet.width < 32 and 3 * tablet.count or 3
+  assert(tablet.start + tablet_rows - 1 <= tablet.height, 'sheet buttons clipped at 40: '..vim.inspect(tablet))
+  rpc('nvim_ui_try_resize', 24, 24)
+  wait('return vim.o.columns==24 and vim.o.lines==24')
+  lua('require("notes_panel").close()')
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
+  local narrow = lua([[local p=require('notes_panel').state;return {start=p.button_start,height=p.height,count=#p.buttons,width=p.width}]])
+  assert(narrow.width == 24, 'sheet did not follow the narrow grid')
+  assert(narrow.start + 3 * narrow.count - 1 <= narrow.height, 'stacked sheet buttons are clipped at 24: '..vim.inspect(narrow))
   spec = lua([[local s=require('notes_panel').state.spec;local body={};for _,r in ipairs(s.body) do body[#body+1]=type(r)=='table' and r.text or r end;local buttons={};for _,b in ipairs(s.buttons) do buttons[#buttons+1]=b.label end;return {title=s.title,subtitle=s.subtitle,body=body,buttons=buttons}]])
   assert(spec.title == 'Drafts · 1', vim.inspect(spec.title))
   assert(spec.subtitle[1]:find('codex', 1, true), 'recipient missing from Drafts')
@@ -238,6 +302,7 @@ local ok, err = pcall(function()
     'draft management must offer Edit text')
   lua('require("notes_panel").activate("Done")')
   wait([[local p=require('notes_panel');return p.state.spec.title:find('Drafts',1,true)~=nil]])
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
   lua('require("notes_panel").activate("Send 1 note")')
   local sent = wait_json(send_file)
   assert(sent.ids[1] == 'draft-1', vim.inspect(sent))
