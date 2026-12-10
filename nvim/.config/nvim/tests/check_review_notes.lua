@@ -18,6 +18,7 @@ vim.fn.writefile({ '#!/usr/bin/python3', 'import json,os,sys',
   'elif a[:2]==["note","update"]:print(json.dumps({"draft":{}}))',
   'elif a[:2]==["note","send"]:open(os.environ["NOTE_SEND"],"w").write(sys.stdin.read());print(json.dumps({"status":"accepted","count":1}))',
   'elif a[:2]==["note","retry"]:print(json.dumps({"status":"accepted","count":1}))',
+  'elif a[:2]==["note","discard"]:print(json.dumps({"status":"discarded","count":1,"warning":"A native request may already exist"}))',
   'else:print(json.dumps({"status":"empty"}))' }, root .. '/bin/pln')
 vim.uv.fs_chmod(root .. '/bin/pln', 493)
 local function git(...)
@@ -88,8 +89,12 @@ local ok, err = pcall(function()
   assert(spec.subtitle[2]:find('1 of 1 included', 1, true), 'included count missing')
   assert(table.concat(spec.buttons, '\n'):find('Send 1 note', 1, true), 'Send 1 note missing')
   assert(table.concat(spec.body, '\n'):find('Rename', 1, true), 'draft text missing from sheet')
-  assert(lua([[local p=require('notes_panel');for _,b in ipairs(p.state.buttons) do if b.label=='Send 1 note' then return p.hit(p.state.button_start+1,b.first+2) end end;return false]]),
-    'Send button hit target missed')
+  assert(lua([[local p=require('notes_panel');for _,b in ipairs(p.state.buttons) do if b.label=='Send 1 note' then
+    local row=p.state.button_start+1
+    local line=vim.api.nvim_buf_get_lines(p.state.buf,row-1,row,false)[1]
+    local byte=vim.fn.byteidx(line,b.first+1)+1
+    return p.hit(row,byte)
+  end end;return false]]), 'Send button byte hit target missed')
   local quick = wait_json(send_file)
   assert(quick.ids[1] == 'draft-1', vim.inspect(quick))
   wait('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Sent 1 note",1,true)~=nil')
@@ -101,6 +106,9 @@ local ok, err = pcall(function()
   lua('vim.api.nvim_buf_set_lines(TesseraNotes.form.text_buf,0,-1,false,{"Saved only"})')
   lua('TesseraNotes.save()')
   wait('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Draft saved",1,true)~=nil')
+  assert(lua('return TesseraNotes.bar.text:find("Send all",1,true)==nil'), 'bar must not promise an action it cannot perform')
+  local bar_config = lua('return vim.api.nvim_win_get_config(TesseraNotes.bar_win)')
+  assert(not bar_config.focusable and not bar_config.mouse, 'saved bar must not trap focus or clicks')
   vim.wait(2400, function() return false end)
   assert(lua('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Draft saved",1,true)~=nil'),
     'saved bar disappeared like a toast')
@@ -175,7 +183,12 @@ local ok, err = pcall(function()
   assert(labels():find('Keep pending', 1, true), 'discard confirmation must default to keeping the batch')
   lua('require("notes_panel").activate("Keep pending")')
   wait([[local p=require('notes_panel');return p.state.spec.title:find('Pending delivery',1,true)~=nil]])
-  lua('require("notes_panel").close()')
+  lua('require("notes_panel").activate("Discard…")')
+  wait([[local p=require('notes_panel');return p.state.spec.title:find('Discard pending batch',1,true)~=nil]])
+  lua('require("notes_panel").activate("Discard batch")')
+  wait('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("unselected",1,true)~=nil')
+  wait('return require("notes_panel").active()==false')
+  lua('TesseraNotes.clear_bar()')
 
   -- A failed connectivity probe is disconnected, not silently healthy.
   write_list({ version = 1, worktree = root,
@@ -186,6 +199,17 @@ local ok, err = pcall(function()
   wait([[local p=require('notes_panel');return #p.state.spec.subtitle==3 and p.state.spec.subtitle[3]:find('disconnected',1,true)~=nil]])
   assert(labels():find('Send anyway', 1, true), 'disconnected sheet must require Send anyway')
   assert(labels():find('Reassign…', 1, true), 'disconnected sheet must offer Reassign')
+  lua('require("notes_panel").close()')
+  local stranded = vim.deepcopy(draft)
+  stranded.selected = false
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' },
+    drafts = { stranded }, pending = {} })
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==3 and p.state.spec.subtitle[3]:find('disconnected',1,true)~=nil]])
+  assert(labels():find('Edit drafts', 1, true), 'unselected disconnected drafts must stay manageable')
+  assert(labels():find('Reassign…', 1, true), 'unselected disconnected drafts must offer Reassign')
   vim.fn.delete(agent_fail)
   lua('require("notes_panel").close()')
 
@@ -262,6 +286,16 @@ local ok, err = pcall(function()
     > lua([[return vim.api.nvim_win_get_config(TesseraNotes.form.footer_win).row]]),
     'phone text starts above the action strip')
   lua('TesseraNotes.close()')
+  rpc('nvim_ui_try_resize', 24, 24)
+  wait('return vim.o.columns==24 and vim.o.lines==24')
+  lua('TesseraNotes.compose()')
+  wait('return TesseraNotes.form~=nil')
+  local footer_text = table.concat(lua('return vim.api.nvim_buf_get_lines(TesseraNotes.form.footer_buf,0,-1,false)'), '\n')
+  assert(footer_text:find('Send note', 1, true), 'phone Send note label is clipped')
+  assert(footer_text:find('Save draft', 1, true), 'phone Save draft label is clipped')
+  assert(lua('return TesseraNotes.form.ranges.send.row') == 1, 'phone primary action is not first')
+  assert(lua('return TesseraNotes.form.ranges.save.row') > 1, 'phone secondary actions are not stacked')
+  lua('TesseraNotes.close()')
 
   vim.fn.delete(send_file)
   write_list({ version = 1, worktree = root,
@@ -287,7 +321,11 @@ local ok, err = pcall(function()
   wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
   local narrow = lua([[local p=require('notes_panel').state;return {start=p.button_start,height=p.height,count=#p.buttons,width=p.width}]])
   assert(narrow.width == 24, 'sheet did not follow the narrow grid')
+  assert(narrow.start <= 6, 'phone sheet actions are not pinned above the body')
   assert(narrow.start + 3 * narrow.count - 1 <= narrow.height, 'stacked sheet buttons are clipped at 24: '..vim.inspect(narrow))
+  local rendered = table.concat(lua('return vim.api.nvim_buf_get_lines(require("notes_panel").state.buf,0,-1,false)'), '\n')
+  assert(rendered:find(':2-2', 1, true) and rendered:find('new side', 1, true),
+    'sheet hides the range or side at 40 columns')
   spec = lua([[local s=require('notes_panel').state.spec;local body={};for _,r in ipairs(s.body) do body[#body+1]=type(r)=='table' and r.text or r end;local buttons={};for _,b in ipairs(s.buttons) do buttons[#buttons+1]=b.label end;return {title=s.title,subtitle=s.subtitle,body=body,buttons=buttons}]])
   assert(spec.title == 'Drafts · 1', vim.inspect(spec.title))
   assert(spec.subtitle[1]:find('codex', 1, true), 'recipient missing from Drafts')
@@ -298,8 +336,13 @@ local ok, err = pcall(function()
   assert(button_labels:find('Send 1 note', 1, true), 'Send action missing from Drafts')
   lua('require("notes_panel").activate("Edit drafts")')
   wait([[local p=require('notes_panel');return p.state.spec.title:find('Edit drafts',1,true)~=nil]])
-  assert(table.concat(lua([[local t={};for _,r in ipairs(require('notes_panel').state.spec.body) do t[#t+1]=type(r)=='table' and r.text or r end;return t]]), '\n'):find('Edit text', 1, true),
-    'draft management must offer Edit text')
+  assert(table.concat(lua([[local t={};for _,r in ipairs(require('notes_panel').state.spec.body) do t[#t+1]=type(r)=='table' and r.text or r end;return t]]), '\n'):find('[Edit]', 1, true),
+    'draft management must offer Edit')
+  local edit_rendered = table.concat(lua('return vim.api.nvim_buf_get_lines(require("notes_panel").state.buf,0,-1,false)'), '\n')
+  assert(edit_rendered:find('[Remove]', 1, true), 'Remove is clipped at 40 columns')
+  for _, line in ipairs(lua('return vim.api.nvim_buf_get_lines(require("notes_panel").state.buf,0,-1,false)')) do
+    assert(vim.fn.strdisplaywidth(line) <= 40, 'edit sheet line clipped')
+  end
   lua('require("notes_panel").activate("Done")')
   wait([[local p=require('notes_panel');return p.state.spec.title:find('Drafts',1,true)~=nil]])
   wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])

@@ -56,6 +56,7 @@ end
 
 function M.label()
   local count = M.state.count or 0
+  if count > 9 then return 'Drafts' end
   return ('Drafts %d'):format(count)
 end
 
@@ -562,16 +563,41 @@ save_form = function(send_after)
 end
 
 local function form_buttons(width, editing)
+  local lines, ranges = {}, {}
+  local function append(label, count, icon)
+    local card = ui().button_lines(label, count, icon)
+    local start = #lines + 1
+    for row = 1, 3 do lines[start + row - 1] = card[row] end
+    return start
+  end
+  if width < 40 then
+    if editing then
+      local save = append('Save changes', width, ui().icon('Save'))
+      local cancel = append('Cancel', width, ui().icon('Close'))
+      return lines, { save = { row = save, first = 1, last = width },
+        cancel = { row = cancel, first = 1, last = width } }
+    end
+    local send = append('Send note', width, ui().icon('Send notes'))
+    local cancel_width = math.max(8, math.floor(width * 0.42))
+    local save_width = width - cancel_width
+    local left = ui().button_lines('Cancel', cancel_width, ui().icon('Close'))
+    local right = ui().button_lines('Save draft', save_width, ui().icon('Save'))
+    local start = #lines + 1
+    for row = 1, 3 do lines[start + row - 1] = left[row] .. right[row] end
+    return lines, {
+      send = { row = send, first = 1, last = width },
+      cancel = { row = start, first = 1, last = cancel_width },
+      save = { row = start, first = cancel_width + 1, last = width },
+    }
+  end
   if editing then
     local cancel = math.max(10, math.floor(width * 0.38))
     local save = math.max(10, width - cancel)
-    local labels = width < 30 and { cancel = 'Cancel', save = 'Save' }
-      or { cancel = 'Cancel', save = 'Save changes' }
-    local left = ui().button_lines(labels.cancel, cancel, ui().icon('Close'))
-    local right = ui().button_lines(labels.save, save, ui().icon('Save'))
-    local lines = {}
+    local left = ui().button_lines('Cancel', cancel, ui().icon('Close'))
+    local right = ui().button_lines('Save changes', save, ui().icon('Save'))
     for row = 1, 3 do lines[row] = left[row] .. right[row] end
-    return lines, { cancel = { 1, cancel }, save = { cancel + 1, width } }
+    return lines, { cancel = { row = 1, first = 1, last = cancel },
+      save = { row = 1, first = cancel + 1, last = width } }
   end
   local cancel = math.max(8, math.floor(width * 0.22))
   local save = math.max(8, math.floor(width * 0.30))
@@ -579,17 +605,14 @@ local function form_buttons(width, editing)
   if cancel + save + send > width then
     send = math.max(1, width - cancel - save)
   end
-  local labels = width < 34 and { cancel = 'Cancel', save = 'Save', send = 'Send' }
-    or { cancel = 'Cancel', save = 'Save draft', send = 'Send note' }
-  local left = ui().button_lines(labels.cancel, cancel, ui().icon('Close'))
-  local middle = ui().button_lines(labels.save, save, ui().icon('Save'))
-  local right = ui().button_lines(labels.send, send, ui().icon('Send notes'))
-  local lines = {}
+  local left = ui().button_lines('Cancel', cancel, ui().icon('Close'))
+  local middle = ui().button_lines('Save draft', save, ui().icon('Save'))
+  local right = ui().button_lines('Send note', send, ui().icon('Send notes'))
   for row = 1, 3 do lines[row] = left[row] .. middle[row] .. right[row] end
   return lines, {
-    cancel = { 1, cancel },
-    save = { cancel + 1, cancel + save },
-    send = { cancel + save + 1, cancel + save + send },
+    cancel = { row = 1, first = 1, last = cancel },
+    save = { row = 1, first = cancel + 1, last = cancel + save },
+    send = { row = 1, first = cancel + save + 1, last = cancel + save + send },
   }
 end
 
@@ -603,11 +626,22 @@ local function layout_form(state)
   local preview = math.max(3, math.min(math.max(1, #state.context.excerpt_lines), math.floor(height / 4)))
   local top = mobile and 0 or math.max(1, math.floor((vim.o.lines - height) / 2) - 1)
   local col = mobile and 0 or math.floor((vim.o.columns - width) / 2)
-  local text_height = math.max(4, height - preview - 3)
+  local preview_lines = state.context.excerpt_lines or {}
+  if #preview_lines > preview then
+    local kept = { unpack(preview_lines, 1, math.max(0, preview - 1)) }
+    kept[preview] = string.rep(' ', #tostring(state.context.line_end) + 3) .. '…'
+    preview_lines = kept
+  end
+  vim.bo[state.preview_buf].modifiable = true
+  api.nvim_buf_set_lines(state.preview_buf, 0, -1, false, preview_lines)
+  vim.bo[state.preview_buf].modifiable = false
+  local buttons, ranges = form_buttons(width, state.edit ~= nil)
+  local footer_height = #buttons
+  local text_height = math.max(4, height - preview - footer_height)
   local footer_row, preview_row, text_row
   if mobile then
     footer_row = top
-    preview_row = top + 3
+    preview_row = top + footer_height
     text_row = preview_row + preview
   else
     preview_row = top
@@ -619,8 +653,7 @@ local function layout_form(state)
   api.nvim_win_set_config(state.text_win, { relative = 'editor', row = text_row, col = col,
     width = width, height = text_height, border = 'none', style = 'minimal', zindex = 100 })
   api.nvim_win_set_config(state.footer_win, { relative = 'editor', row = footer_row, col = col,
-    width = width, height = 3, border = 'none', style = 'minimal', zindex = 100 })
-  local buttons, ranges = form_buttons(width, state.edit ~= nil)
+    width = width, height = footer_height, border = 'none', style = 'minimal', zindex = 100 })
   vim.bo[state.footer_buf].modifiable = true
   api.nvim_buf_set_lines(state.footer_buf, 0, -1, false, buttons)
   vim.bo[state.footer_buf].modifiable = false
@@ -634,8 +667,13 @@ local function footer_click()
   local pos = vim.fn.getmousepos()
   if pos.winid ~= state.footer_win then return end
   local column = pos.wincol
+  local row = pos.winrow
   local ranges = state.ranges or {}
-  local function inside(range) return range and column >= range[1] and column <= range[2] end
+  local function inside(range)
+    if not range then return false end
+    local first = range.row or 1
+    return row >= first and row <= first + 2 and column >= range.first and column <= range.last
+  end
   if inside(ranges.cancel) then M.cancel()
   elseif inside(ranges.save) then save_form(false)
   elseif inside(ranges.send) then save_form(true) end
@@ -678,11 +716,13 @@ open_form = function(context, initial, edit)
     border = 'none', style = 'minimal', focusable = false, zindex = 100,
   })
   local side = context.side == 'old' and 'old side' or (context.side == 'new' and 'new side' or 'file')
+  local path_label = width < 60 and vim.fn.fnamemodify(context.path, ':t') or context.path
   local location = context.patch
-    and ('%s · patch lines %d-%d'):format(context.path, context.line_start, context.line_end)
-    or ('%s:%d-%d'):format(context.path, context.line_start, context.line_end)
+    and ('%s · patch %d-%d'):format(path_label, context.line_start, context.line_end)
+    or ('%s:%d-%d'):format(path_label, context.line_start, context.line_end)
   vim.wo[preview_win].winbar = (' %s · %s · %s '):format(edit and 'Edit note' or 'New note', location, side)
-  vim.wo[preview_win].wrap = false
+  vim.wo[preview_win].wrap = true
+  vim.wo[preview_win].linebreak = true
   vim.wo[preview_win].number = false
   vim.wo[preview_win].signcolumn = 'no'
   vim.wo[preview_win].winhighlight = 'Normal:NormalFloat,WinBar:Title,WinBarNC:Title'
@@ -726,7 +766,16 @@ open_form = function(context, initial, edit)
   vim.keymap.set('n', '<C-Enter>', function() save_form(true) end, { buffer = text_buf })
   vim.keymap.set('n', '<Esc>', M.cancel, { buffer = text_buf, desc = 'Cancel review note' })
   vim.keymap.set('n', '<LeftMouse>', '<Cmd>startinsert<CR>', { buffer = text_buf, desc = 'Write review note' })
-  vim.keymap.set('n', '<LeftMouse>', footer_click, { buffer = footer_buf, expr = false })
+  vim.keymap.set({ 'n', 'i' }, '<LeftMouse>', footer_click, { buffer = footer_buf, expr = false })
+  vim.keymap.set('i', '<LeftMouse>', function()
+    local pos = vim.fn.getmousepos()
+    if pos.winid == footer_win then
+      vim.cmd.stopinsert()
+      footer_click()
+      return ''
+    end
+    return '<LeftMouse>'
+  end, { buffer = text_buf, expr = true })
   M.form.autocmd = vim.api.nvim_create_autocmd('WinClosed', {
     callback = function(args)
       local win = tonumber(args.match)
@@ -864,6 +913,11 @@ function M.draw_bar()
   local state = M.bar
   if not state or M.form or panel().active() then return end
   local mobile = ui().active()
+  if mobile then
+    M.hide_bar()
+    require('agent_ui').notice(state.text)
+    return
+  end
   local width = math.max(10, vim.o.columns)
   local height = 1
   local row = math.max(0, vim.o.lines - vim.o.cmdheight - height - 1)
@@ -877,7 +931,7 @@ function M.draw_bar()
   vim.bo[buf].modifiable = false
   local win = api.nvim_open_win(buf, false, {
     relative = 'editor', row = row, col = 0, width = width, height = height,
-    border = 'none', style = 'minimal', focusable = false, zindex = 95, mouse = true,
+    border = 'none', style = 'minimal', focusable = false, zindex = 95, mouse = false,
   })
   vim.wo[win].wrap = false
   vim.wo[win].number = false
@@ -893,6 +947,7 @@ end
 
 function M.clear_bar()
   M.bar = nil
+  if ui().active() then require('agent_ui').clear_notice() end
   M.draw_bar()
 end
 
@@ -919,7 +974,7 @@ function M.after_save(root, id, send_after)
     if send_after and not id then
       feedback('Draft saved, but the new draft could not be identified; open Drafts to send it')
     end
-    M.set_bar(('✓ Draft saved · Send all %d'):format(count))
+    M.set_bar(('✓ Draft saved · Drafts %d'):format(count))
   end)
 end
 
@@ -982,20 +1037,21 @@ local function send_sheet(data, root, included, context)
             end
           end)
         end
-        body[#body + 1] = {
-          text = ('%s %s:%d-%d · %s · %s'):format(mark, draft.path, draft.line_start,
-            draft.line_end, side_name(draft.side), revision_name(draft)),
-          action = toggle,
-        }
+        body[#body + 1] = { text = ('%s %s'):format(mark, draft.path), action = toggle }
+        body[#body + 1] = { text = ('    :%d-%d · %s · %s'):format(draft.line_start,
+          draft.line_end, side_name(draft.side), revision_name(draft)), hl = 'Comment' }
         body[#body + 1] = { text = ('    "%s"'):format(first_line(draft.text)), hl = 'Comment' }
-        body[#body + 1] = { text = '    ' .. status_word(draft), hl = status_hl(draft) }
+        body[#body + 1] = { text = '    ' .. status_word(draft), hl = status_hl(draft), action = toggle }
         body[#body + 1] = { text = '' }
       end
     end
     local buttons = {
-      { label = 'Close', icon = '×', action = function() panel().close() end },
+      { label = 'Close', icon = '×', action = function()
+        if context.sending then return end
+        panel().close()
+      end },
     }
-    if total > 0 and context.connected ~= false then
+    if total > 0 and (context.connected ~= false or count == 0) then
       buttons[#buttons + 1] = { label = 'Edit drafts', icon = '✎', action = function()
         M.open_edit(data, root, included)
       end }
@@ -1004,11 +1060,14 @@ local function send_sheet(data, root, included, context)
       buttons[#buttons + 1] = { label = 'Assign agent…', icon = '✎', primary = true,
         action = function() M.assign(root, data, included) end }
     elseif count == 0 then
-      if #buttons < 2 then
+      if context.connected == false and total > 0 then
+        buttons[#buttons + 1] = { label = 'Reassign…', icon = '✎', primary = true,
+          action = function() M.assign(root, data, included) end }
+      elseif total > 0 then
+        buttons[#buttons].primary = true
+      else
         buttons[#buttons + 1] = { label = 'Add note', icon = '✎', primary = true,
           action = function() panel().close(); M.compose() end }
-      else
-        buttons[#buttons].primary = true
       end
     elseif context.connected == nil then
       buttons[#buttons + 1] = { label = 'Checking…', icon = '…', primary = true,
@@ -1096,24 +1155,22 @@ local function edit_sheet(data, root, included)
           end
         end)
       end
-      body[#body + 1] = {
-        text = ('%s %s:%d-%d · %s'):format(included[draft.id] and '[x]' or '[ ]',
-          draft.path, draft.line_start, draft.line_end, revision_name(draft)),
-        action = toggle,
-      }
+      body[#body + 1] = { text = ('%s %s'):format(
+        included[draft.id] and '[x]' or '[ ]', draft.path), action = toggle }
+      body[#body + 1] = { text = ('    :%d-%d · %s · %s'):format(draft.line_start,
+        draft.line_end, side_name(draft.side), revision_name(draft)), hl = 'Comment' }
       body[#body + 1] = { text = ('    "%s"'):format(first_line(draft.text)), hl = 'Comment' }
-      local line = '    ' .. status_word(draft)
-      local item = { text = line, hl = status_hl(draft), hits = {} }
+      body[#body + 1] = { text = '    ' .. status_word(draft), hl = status_hl(draft) }
       if not pending then
-        item.text = line .. '  ·  [ Edit text ]  [ Remove ]'
-        local edit_at = item.text:find('Edit text', 1, true)
-        local remove_at = item.text:find('Remove', 1, true)
-        item.hits[#item.hits + 1] = { first = edit_at - 1, last = edit_at + 8,
+        local actions = { text = '  [Edit]  [Remove]', hits = {} }
+        local edit_at = actions.text:find('Edit', 1, true)
+        local remove_at = actions.text:find('Remove', 1, true)
+        actions.hits[#actions.hits + 1] = { first = edit_at - 1, last = edit_at + 3,
           action = function() M.edit_draft(draft, root) end }
-        item.hits[#item.hits + 1] = { first = remove_at - 1, last = remove_at + 5,
+        actions.hits[#actions.hits + 1] = { first = remove_at - 1, last = remove_at + 5,
           action = function() M.confirm_remove(data, root, draft, included) end }
+        body[#body + 1] = actions
       end
-      body[#body + 1] = item
       body[#body + 1] = { text = '' }
     end
     return {
@@ -1143,7 +1200,6 @@ function M.edit_draft(draft, root)
     path = draft.path, side = draft.side,
     line_start = draft.line_start, line_end = draft.line_end,
     excerpt = draft.excerpt, revision = revision, root = root or M.worktree(),
-    patch = revision.kind == 'last-turn',
   }
   vim.schedule(function() open_form(context, draft.text, { id = draft.id }) end)
 end
@@ -1269,8 +1325,14 @@ function M.open_pending(data, root)
       },
       body = body,
       buttons = {
-        { label = 'Close', icon = '×', action = function() panel().close() end },
-        { label = 'Discard…', icon = '×', action = function() M.confirm_discard(data, root) end },
+        { label = 'Close', icon = '×', action = function()
+          if retrying then return end
+          panel().close()
+        end },
+        { label = 'Discard…', icon = '×', action = function()
+          if retrying then return end
+          M.confirm_discard(data, root)
+        end },
         { label = retrying and 'Retrying…' or 'Retry', icon = '↻', primary = true, action = function()
           if retrying then return end
           retrying = true
@@ -1312,7 +1374,10 @@ function M.confirm_discard(data, root)
         { text = 'A native request may already exist; sending again can duplicate it.', hl = 'TesseraChanged' },
       },
       buttons = {
-        { label = 'Keep pending', icon = '‹', action = function() M.open_pending(data, root) end },
+        { label = 'Keep pending', icon = '‹', action = function()
+          if discarding then return end
+          M.open_pending(data, root)
+        end },
         { label = discarding and 'Discarding…' or 'Discard batch', icon = '×', primary = true, action = function()
           if discarding then return end
           discarding = true

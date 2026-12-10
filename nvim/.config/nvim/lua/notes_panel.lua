@@ -9,10 +9,27 @@ local function ui() return require('layout_ui') end
 local function dims()
   local mobile = ui().active()
   local width = mobile and math.max(20, vim.o.columns)
-    or math.min(84, math.max(40, vim.o.columns - 8))
+    or math.min(84, math.max(20, vim.o.columns - 8))
   local height = mobile and math.max(8, vim.o.lines - vim.o.cmdheight)
     or math.min(24, vim.o.lines - 6)
   return width, height, mobile
+end
+
+local function byte_bounds(text, first, last)
+  local chars = vim.fn.strchars(text)
+  local function offset(target)
+    local width, index = 0, 0
+    while index < chars and width < target - 1 do
+      width = width + vim.fn.strdisplaywidth(vim.fn.strcharpart(text, index, 1))
+      index = index + 1
+    end
+    return vim.fn.byteidx(text, index)
+  end
+  return offset(first), offset(last + 1)
+end
+
+local function display_column(text, byte_column)
+  return vim.fn.strdisplaywidth(text:sub(1, math.max(0, byte_column - 1))) + 1
 end
 
 local function fit(text, width)
@@ -87,48 +104,80 @@ local function build(spec)
     return row
   end
 
+  local body = spec.body or {}
+  local buttons = spec.buttons or {}
+  local button_lines, button_ranges = button_row(buttons, width)
+  local total_buttons = #button_lines
+
+  if height < 4 + total_buttons + 3 then
+    push('Screen too small', 'Title')
+    push('Raise the window or widen the terminal.', 'Comment')
+    local close_lines, close_ranges = button_row({
+      { label = 'Close', icon = '×', action = function() M.close() end },
+    }, width)
+    local start = #lines + 1
+    for _, line in ipairs(close_lines) do lines[#lines + 1] = line end
+    for _, range in ipairs(close_ranges) do
+      for row = 0, 2 do
+        hits[#hits + 1] = { line = start + row, first = range.first, last = range.last,
+          action = range.action }
+      end
+    end
+    while #lines < height do push('') end
+    return lines, hits, marks, start, close_ranges
+  end
+
+  local function append_buttons()
+    local start = #lines + 1
+    for _, line in ipairs(button_lines) do lines[#lines + 1] = line end
+    for _, range in ipairs(button_ranges) do
+      local base = start + (range.row or 1) - 1
+      for row = 0, 2 do
+        hits[#hits + 1] = { line = base + row, first = range.first,
+          last = range.last, action = range.action, primary = range.primary }
+      end
+    end
+    return start
+  end
+
+  local function append_body(room)
+    local total = #body
+    local max_scroll = math.max(0, total - room)
+    state.scroll = math.max(0, math.min(state.scroll or 0, max_scroll))
+    local first = state.scroll + 1
+    local last = math.min(total, first + room - 1)
+    if state.scroll > 0 then push(('  ▲ %d more'):format(state.scroll), 'Comment') end
+    for index = first, last do
+      local item = body[index]
+      if type(item) == 'string' then item = { text = item } end
+      local row = push(item.text, item.hl)
+      for _, range in ipairs(item.hits or {}) do
+        hits[#hits + 1] = { line = row, first = range.first or 1, last = range.last or inner,
+          action = range.action }
+      end
+      if item.action then
+        hits[#hits + 1] = { line = row, first = item.first or 1, last = item.last or inner,
+          action = item.action }
+      end
+    end
+    local below = total - last
+    if below > 0 then push(('  ▼ %d more'):format(below), 'Comment') end
+  end
+
   push(spec.title or 'Drafts', 'Title')
   for _, line in ipairs(spec.subtitle or {}) do push(line, 'Comment') end
   if not spec.subtitle or #spec.subtitle == 0 then push('') end
   push('')
 
-  local body = spec.body or {}
-  local buttons = spec.buttons or {}
-  local button_rows = (width < 32 and #buttons > 1) and (3 * #buttons) or 3
-  local body_room = math.max(1, height - #lines - button_rows - 3)
-  local total = #body
-  local max_scroll = math.max(0, total - body_room)
-  state.scroll = math.max(0, math.min(state.scroll or 0, max_scroll))
-  local first = state.scroll + 1
-  local last = math.min(total, first + body_room - 1)
-
-  if state.scroll > 0 then push(('  ▲ %d more'):format(state.scroll), 'Comment') end
-  for index = first, last do
-    local item = body[index]
-    if type(item) == 'string' then item = { text = item } end
-    local row = push(item.text, item.hl)
-    for _, range in ipairs(item.hits or {}) do
-      hits[#hits + 1] = { line = row, first = range.first or 1, last = range.last or inner,
-        action = range.action }
-    end
-    if item.action then
-      hits[#hits + 1] = { line = row, first = item.first or 1, last = item.last or inner,
-        action = item.action }
-    end
-  end
-  local below = total - last
-  if below > 0 then push(('  ▼ %d more'):format(below), 'Comment') end
-
-  while #lines < height - button_rows do push('') end
-  local button_lines, button_ranges = button_row(buttons, width)
-  local button_start = #lines + 1
-  for _, line in ipairs(button_lines) do lines[#lines + 1] = line end
-  for _, range in ipairs(button_ranges) do
-    local base = button_start + (range.row or 1) - 1
-    for row = 0, 2 do
-      hits[#hits + 1] = { line = base + row, first = range.first,
-        last = range.last, action = range.action, primary = range.primary }
-    end
+  local button_start
+  if state.mobile then
+    button_start = append_buttons()
+    append_body(math.max(1, height - #lines - 3))
+    while #lines < height do push('') end
+  else
+    append_body(math.max(1, height - #lines - total_buttons - 3))
+    while #lines < height - total_buttons do push('') end
+    button_start = append_buttons()
   end
 
   return lines, hits, marks, button_start, button_ranges
@@ -154,19 +203,23 @@ function M.render()
     if range.primary and range.action then
       local base = button_start + (range.row or 1) - 1
       for row = 0, 2 do
-        api.nvim_buf_set_extmark(state.buf, ns, base + row - 1, range.first - 1, {
-          end_col = range.last, hl_group = 'AgentWinBarButton',
+        local text = lines[base + row]
+        local first_byte, last_byte = byte_bounds(text, range.first, range.last)
+        api.nvim_buf_set_extmark(state.buf, ns, base + row - 1, first_byte, {
+          end_col = last_byte, hl_group = 'AgentWinBarButton',
         })
       end
     end
   end
 end
 
-function M.hit(line, column)
+function M.hit(line, column, units)
   local state = M.state
-  if not state then return false end
+  if not state or not api.nvim_buf_is_valid(state.buf) then return false end
+  local text = api.nvim_buf_get_lines(state.buf, line - 1, line, false)[1] or ''
+  local visible = units == 'display' and column or display_column(text, column)
   for _, hit in ipairs(state.hits or {}) do
-    if line == hit.line and column >= hit.first and column <= hit.last and hit.action then
+    if line == hit.line and visible >= hit.first and visible <= hit.last and hit.action then
       hit.action()
       return true
     end
@@ -194,6 +247,7 @@ function M.close()
   M.state = nil
   if not state then return end
   if state.autocmd then pcall(api.nvim_del_autocmd, state.autocmd) end
+  if state.leave then pcall(api.nvim_del_autocmd, state.leave) end
   local on_close = state.on_close
   if state.win and api.nvim_win_is_valid(state.win) then pcall(api.nvim_win_close, state.win, true) end
   if state.buf and api.nvim_buf_is_valid(state.buf) then pcall(api.nvim_buf_delete, state.buf, { force = true }) end
@@ -231,6 +285,13 @@ function M.open(builder, opts)
   state.autocmd = api.nvim_create_autocmd('WinClosed', {
     callback = function(args)
       if M.state == state and tonumber(args.match) == state.win then M.close() end
+    end,
+  })
+  state.leave = api.nvim_create_autocmd('WinLeave', {
+    callback = function()
+      vim.schedule(function()
+        if M.state == state and api.nvim_get_current_win() ~= state.win then M.close() end
+      end)
     end,
   })
   vim.keymap.set('n', '<LeftMouse>', click, { buffer = buf, desc = 'Choose sheet action' })

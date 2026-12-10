@@ -560,6 +560,19 @@ function M.copy_path(relative, win)
   vim.schedule(function() vim.cmd('redraw!') end)
   return text
 end
+function M.notice(text)
+  local state = responsive.active() and responsive.state()
+  if not state then return false end
+  state.notice = text
+  responsive.status(state)
+  return true
+end
+function M.clear_notice()
+  local state = responsive.active() and responsive.state()
+  if not state then return end
+  state.notice = nil
+  responsive.status(state)
+end
 function M.feedback(text)
   local state = responsive.active() and responsive.state()
   if not state then vim.notify(text); return end
@@ -709,9 +722,10 @@ function M.winbar()
   return label .. (M.browser_review_available() and vim.o.columns > 100
     and ' ' .. winbar_button('browser_review', responsive.button_label(M.browser_review_label(true))) or '')
     .. (M.review_notes_available()
-    and (' ' .. winbar_button('review_note', responsive.button_label('Add note'))
+    and ((vim.o.columns >= 60 and (' ' .. winbar_button('review_note', responsive.button_label('Add note'))) or '')
       .. ' ' .. winbar_button('review_notes', responsive.button_label(M.review_notes_label()))) or '')
-    .. (M.last_turn_available() and ' ' .. winbar_button('last_turn', responsive.button_label(M.last_turn_label())) or '')
+    .. (vim.o.columns >= 60 and M.last_turn_available()
+      and ' ' .. winbar_button('last_turn', responsive.button_label(M.last_turn_label())) or '')
     .. require('media_preview').controls(buf, win)
     .. (vim.bo[buf].filetype == 'image' and '' or close_label(win))
 end
