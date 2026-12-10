@@ -13,7 +13,8 @@ vim.fn.writefile({ vim.json.encode({
 vim.fn.writefile({ '#!/usr/bin/python3', 'import json,os,sys',
   'a=sys.argv[1:];open(os.environ["NOTE_LOG"],"a").write(json.dumps(a)+"\\n")',
   'if a[:2]==["note","list"]:print(open(os.environ["NOTE_LIST"]).read())',
-  'elif a[:2]==["note","add"]:open(os.environ["NOTE_INPUT"],"w").write(sys.stdin.read());print(json.dumps({"draft":{"id":"new"}}))',
+  'elif a[:2]==["note","add"]:open(os.environ["NOTE_INPUT"],"w").write(sys.stdin.read());print(json.dumps({"draft":{"id":"draft-1"}}))',
+  'elif a[:2]==["agent","--json"]:print(json.dumps({"agents":[{"host":"codex","session":"12345678-session"}]}))',
   'elif a[:2]==["note","update"]:print(json.dumps({"draft":{}}))',
   'elif a[:2]==["note","send"]:open(os.environ["NOTE_SEND"],"w").write(sys.stdin.read());print(json.dumps({"status":"accepted","count":1}))',
   'elif a[:2]==["note","retry"]:print(json.dumps({"status":"accepted","count":1}))',
@@ -68,26 +69,108 @@ local ok, err = pcall(function()
   assert(lua('return TesseraNotes.form.context.excerpt') == 'NEW')
   assert(lua('return TesseraNotes.form.context.line_start') == 2)
   lua('vim.api.nvim_buf_set_lines(TesseraNotes.form.text_buf,0,-1,false,{"Please","rename"})')
-  lua('TesseraNotes.save()')
+  assert(lua('return TesseraNotes.form.ranges.send~=nil'), 'Send button missing from composer')
+  lua('TesseraNotes.send_note()')
   local payload = wait_json(input_file)
   assert(payload.path == 'file.txt' and payload.side == 'new', vim.inspect(payload))
   assert(payload.line_start == 2 and payload.line_end == 2, vim.inspect(payload))
   assert(payload.excerpt == 'NEW', vim.inspect(payload))
   assert(payload.text == 'Please\nrename', vim.inspect(payload))
   assert(payload.revision.kind == 'file' and payload.revision.right.source == 'working')
-  lua('TesseraNotes.send_selected()')
-  wait('return AgentLayout.popup~=nil')
-  assert(lua('return AgentLayout.popup.title'):find('Send 1 of 1', 1, true), 'quick send confirmation missing')
-  local card = lua('return AgentLayout.popup.card_height')
-  lua('AgentLayout.select_menu(...)', card + 1)
-  vim.wait(200, function() return false end)
-  wait('return AgentLayout.popup~=nil')
-  card = lua('return AgentLayout.popup.card_height')
-  lua('AgentLayout.select_menu(...)', card + 1)
+  wait('return require("notes_panel").active()')
+  assert(lua('return vim.api.nvim_get_current_win()') == lua('return require("notes_panel").state.win'),
+    'send sheet is not focused')
+  wait([[local p=require('notes_panel');return p.active() and #p.state.spec.subtitle==2]])
+  local spec = lua([[local s=require('notes_panel').state.spec;local body={};for _,r in ipairs(s.body) do body[#body+1]=type(r)=='table' and r.text or r end;local buttons={};for _,b in ipairs(s.buttons) do buttons[#buttons+1]=b.label end;return {title=s.title,subtitle=s.subtitle,body=body,buttons=buttons}]])
+  assert(spec.title == 'Drafts · 1', vim.inspect(spec.title))
+  assert(spec.subtitle[1]:find('codex', 1, true) and spec.subtitle[1]:find('12345678', 1, true),
+    'recipient missing from send sheet')
+  assert(spec.subtitle[2]:find('1 of 1 included', 1, true), 'included count missing')
+  assert(table.concat(spec.buttons, '\n'):find('Send 1 note', 1, true), 'Send 1 note missing')
+  assert(table.concat(spec.body, '\n'):find('Rename', 1, true), 'draft text missing from sheet')
+  assert(lua([[local p=require('notes_panel');for _,b in ipairs(p.state.buttons) do if b.label=='Send 1 note' then return p.hit(p.state.button_start+1,b.first+2) end end;return false]]),
+    'Send button hit target missed')
   local quick = wait_json(send_file)
   assert(quick.ids[1] == 'draft-1', vim.inspect(quick))
-  wait('return AgentLayout.popup~=nil')
-  lua('AgentLayout.dismiss(false)')
+  wait('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Sent 1 note",1,true)~=nil')
+  wait('return require("notes_panel").active()==false')
+
+  -- Save never sends, and its bar persists instead of disappearing like a toast.
+  lua('TesseraNotes.compose()')
+  wait('return TesseraNotes.form~=nil')
+  lua('vim.api.nvim_buf_set_lines(TesseraNotes.form.text_buf,0,-1,false,{"Saved only"})')
+  lua('TesseraNotes.save()')
+  wait('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Draft saved",1,true)~=nil')
+  vim.wait(2400, function() return false end)
+  assert(lua('return TesseraNotes.bar~=nil and TesseraNotes.bar.text:find("Draft saved",1,true)~=nil'),
+    'saved bar disappeared like a toast')
+  lua('TesseraNotes.clear_bar()')
+
+  local function labels()
+    return lua([[local t={};for _,b in ipairs(require('notes_panel').state.buttons) do t[#t+1]=b.label end;return table.concat(t,'|')]])
+  end
+  local draft = { id = 'draft-1', path = 'file.txt', side = 'new', line_start = 2, line_end = 2,
+    excerpt = 'NEW', text = 'Rename this', revision = { kind = 'file', label = 'Working tree',
+      right = { source = 'working' } }, selected = true, status = 'draft', changed = false }
+  local function write_list(value)
+    vim.fn.writefile({ vim.json.encode(value) }, list_file)
+  end
+  local second = vim.deepcopy(draft)
+  second.id, second.path = 'draft-2', 'other.txt'
+  vim.fn.delete(input_file)
+  vim.fn.delete(send_file)
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' },
+    drafts = { draft, second }, pending = {} })
+  lua('TesseraNotes.compose()')
+  wait('return TesseraNotes.form~=nil')
+  lua('vim.api.nvim_buf_set_lines(TesseraNotes.form.text_buf,0,-1,false,{"Only this comment"})')
+  lua('TesseraNotes.send_note()')
+  wait_json(input_file)
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return p.active() and p.state.spec.subtitle[2]:find('1 of 2 included',1,true)~=nil]])
+  assert(labels():find('Send 1 note', 1, true), 'Send note must send only the current comment')
+  lua('require("notes_panel").activate("Send 1 note")')
+  local single = wait_json(send_file)
+  assert(#single.ids == 1 and single.ids[1] == 'draft-1', vim.inspect(single))
+  wait('return require("notes_panel").active()==false')
+
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' }, drafts = { draft }, pending = {} })
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
+  lua([[require('notes_panel').state.spec.body[1].action()]])
+  wait([[local p=require('notes_panel');return p.active() and p.state.spec.subtitle[2]:find('0 of 1 included',1,true)~=nil]])
+  assert(not labels():find('Send'), 'empty selection must not offer Send')
+  assert(labels():find('Edit drafts', 1, true), 'empty selection must offer Edit drafts')
+  lua([[require('notes_panel').state.spec.body[1].action()]])
+  wait([[local p=require('notes_panel');return p.state.spec.subtitle[2]:find('1 of 1 included',1,true)~=nil]])
+  lua('require("notes_panel").close()')
+
+  write_list({ version = 1, worktree = root, drafts = { draft }, pending = {} })
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return #p.state.spec.subtitle==2]])
+  assert(labels():find('Assign agent…', 1, true), 'unassigned sheet must assign explicitly')
+  assert(not labels():find('Send'), 'unassigned sheet must not offer Send')
+  lua('require("notes_panel").close()')
+
+  local sending = vim.deepcopy(draft)
+  sending.status = 'sending'
+  sending.batch = 'batch-1'
+  sending.receipt = '/tmp/notes-batch-1.json'
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' },
+    drafts = { sending },
+    pending = { { batch = 'batch-1', receipt = '/tmp/notes-batch-1.json', count = 1 } } })
+  lua('TesseraNotes.list()')
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return p.active() and p.state.spec.title:find('Pending delivery',1,true)~=nil]])
+  assert(labels():find('Retry', 1, true), 'pending sheet must offer Retry')
+  assert(labels():find('Discard', 1, true), 'pending sheet must offer Discard')
+  assert(not labels():find('Send'), 'pending sheet must not offer Send')
+  lua('require("notes_panel").close()')
 
   lua('AgentUI.diff()')
   wait([[local v=require('diffview.lib').get_current_view();return v and v.cur_entry and v.cur_entry.path=='file.txt' and v.cur_layout.b and v.cur_layout.b:is_file_open() and vim.api.nvim_buf_line_count(v.cur_layout.b.file.bufnr)>=4]])
@@ -118,29 +201,40 @@ local ok, err = pcall(function()
   assert(lua('return TesseraNotes.form.context.excerpt') == 'NEW')
   assert(lua('return TesseraNotes.form.context.line_start') == 2)
   assert(lua([[return vim.api.nvim_win_get_width(TesseraNotes.form.text_win)]]) == lua('return vim.o.columns'))
+  assert(lua([[return vim.api.nvim_win_get_config(TesseraNotes.form.footer_win).row]]) == 0,
+    'phone actions are not pinned to the top')
+  assert(lua([[return vim.api.nvim_win_get_config(TesseraNotes.form.text_win).row]])
+    > lua([[return vim.api.nvim_win_get_config(TesseraNotes.form.footer_win).row]]),
+    'phone text starts above the action strip')
   lua('TesseraNotes.close()')
 
   vim.fn.delete(send_file)
+  write_list({ version = 1, worktree = root,
+    recipient = { host = 'codex', session = '12345678-session' }, drafts = { draft }, pending = {} })
   lua('TesseraNotes.list()')
-  wait('return AgentLayout.popup~=nil')
-  assert(lua([[for _,e in ipairs(AgentLayout.popup.entries) do if e.label=='Send 1' then return true end end;return false]]),
-    'Send action missing')
-  assert(lua('return AgentLayout.popup.title'):find('12345678', 1, true), 'Recipient missing from Notes')
-  assert(lua([[for _,e in ipairs(AgentLayout.popup.entries) do if e.label:find('Rename this',1,true) then return true end end;return false]]))
-  local send_index = lua([[for i,e in ipairs(AgentLayout.popup.entries) do if e.label=='Send 1' then return i end end]])
-  local card = lua('return AgentLayout.popup.card_height')
-  lua('AgentLayout.select_menu(...)', (send_index - 1) * card + 1)
-  vim.wait(200, function() return false end)
-  wait('return AgentLayout.popup~=nil')
-  card = lua('return AgentLayout.popup.card_height')
-  lua('AgentLayout.select_menu(...)', card + 1)
+  wait('return require("notes_panel").active()')
+  wait([[local p=require('notes_panel');return p.active() and #p.state.spec.subtitle==2]])
+  assert(lua('return require("notes_panel").state.mobile') == true, 'phone sheet is not full width')
+  assert(lua('return require("notes_panel").state.width') == lua('return vim.o.columns'))
+  for _, line in ipairs(lua('return vim.api.nvim_buf_get_lines(require("notes_panel").state.buf,0,-1,false)')) do
+    assert(vim.fn.strdisplaywidth(line) <= lua('return vim.o.columns'), 'sheet line clipped')
+  end
+  spec = lua([[local s=require('notes_panel').state.spec;local body={};for _,r in ipairs(s.body) do body[#body+1]=type(r)=='table' and r.text or r end;local buttons={};for _,b in ipairs(s.buttons) do buttons[#buttons+1]=b.label end;return {title=s.title,subtitle=s.subtitle,body=body,buttons=buttons}]])
+  assert(spec.title == 'Drafts · 1', vim.inspect(spec.title))
+  assert(spec.subtitle[1]:find('codex', 1, true), 'recipient missing from Drafts')
+  assert(spec.subtitle[2]:find('1 of 1 included', 1, true), 'included count missing from Drafts')
+  local body_text = table.concat(spec.body, '\n')
+  assert(body_text:find('Rename this', 1, true), 'draft text missing from Drafts')
+  local button_labels = table.concat(spec.buttons, '\n')
+  assert(button_labels:find('Send 1 note', 1, true), 'Send action missing from Drafts')
+  lua('require("notes_panel").activate("Send 1 note")')
   local sent = wait_json(send_file)
   assert(sent.ids[1] == 'draft-1', vim.inspect(sent))
-  lua('AgentLayout.dismiss(false)')
+  wait('return require("notes_panel").active()==false')
   assert(#calls() > 0)
 end)
 pcall(rpc, 'nvim_command', 'qa!')
 vim.fn.jobwait({ child }, 3000)
 vim.fn.delete(root, 'rf')
 assert(ok, err)
-print('PASS: note form source/range, save payload, Diffview old/new anchors, phone patch mapping, Notes recipient and Send action')
+print('PASS: note form source/range, save payload, Diffview old/new anchors, phone top actions, Drafts sheet recipient/count and explicit Send')

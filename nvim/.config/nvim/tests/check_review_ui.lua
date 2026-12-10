@@ -65,7 +65,7 @@ local ok, err = pcall(function()
         if c.key=='browser_review' then found=c;assert(c.label=='Review');assert(c.last-c.first+1>=8) end
       end
       assert(found, 'Review is inaccessible')
-      assert(keys.review_notes and keys.review_notes:match('^Notes'), 'Notes is not on the first phone row')
+      assert(keys.review_notes and keys.review_notes:match('^Drafts'), 'Drafts is not on the first phone row')
       assert(keys.more=='More', 'More is not on the first phone row')
       assert(not keys.review_inbox, 'Inbox must stay in More')
       if vim.o.columns>=32 then assert(keys.files=='Files', 'Files missing above 32 columns')

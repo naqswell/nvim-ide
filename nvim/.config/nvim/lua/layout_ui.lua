@@ -24,7 +24,7 @@ local icons = {
   ['Stage hunk at editor cursor'] = '+', ['Blame line'] = '↶',
   ['Show toolbar'] = '▦', ['Hide toolbar'] = '▦', Hide = '▦',
   Auto = '↔', Mobile = '▯', Desktop = '▣',
-  Note = '✎', Notes = '▤', ['Add note'] = '✎', ['Last Turn'] = '◷', Files = '≡',
+  Note = '✎', Notes = '▤', Drafts = '▤', ['Add note'] = '✎', ['Last Turn'] = '◷', Files = '≡',
   History = '↶', ['Last Turn history'] = '↶', ['Last Turn files'] = '≡',
   Running = '●', ['New changes'] = '!', New = '!', Pending = '!', Completed = '✓',
   Interrupted = '■', Failed = '×', Incomplete = '?',
@@ -32,6 +32,7 @@ local icons = {
 function M.icon(label)
   return icons[label] or (label:match('· web') and '↗') or (label:match('%(web%)') and '↗')
     or (label:match('· editor') and '⑂') or (label:match('^Notes') and '▤')
+    or (label:match('^Drafts') and '▤')
     or (label:match('^Open files') and '▤') or (label:match('^Send notes') and '↗')
     or (label:match('^Last Turn') and '◷')
     or (label:match('^New changes') and '!')

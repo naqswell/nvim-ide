@@ -1389,7 +1389,7 @@ function M.build_menu()
   if M.review_notes_available() then
     add('General', 'Add note', 'AgentUI.review_note()')
     add('General', M.review_notes_label(), 'AgentUI.review_notes()')
-    add('General', 'Send notes', 'AgentUI.review_send()')
+    add('General', 'Send drafts', 'AgentUI.review_send()')
   end
   add('General', 'Layout', 'AgentLayout.layout_menu()')
   add('General', 'Codex usage', 'AgentUI.codex_usage()')

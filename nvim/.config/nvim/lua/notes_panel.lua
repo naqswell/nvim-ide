@@ -1,0 +1,248 @@
+-- A mouse-first sheet for editor notes: drafts, confirmation, pending delivery.
+-- One surface, one primary action, no hidden state.
+local M = { state = nil }
+local api = vim.api
+local ns = api.nvim_create_namespace('TesseraNotesPanel')
+
+local function ui() return require('layout_ui') end
+
+local function dims()
+  local mobile = ui().active()
+  local width = mobile and math.max(20, vim.o.columns)
+    or math.min(84, math.max(40, vim.o.columns - 8))
+  local height = mobile and math.max(8, vim.o.lines - vim.o.cmdheight)
+    or math.min(24, vim.o.lines - 6)
+  return width, height, mobile
+end
+
+local function fit(text, width)
+  text = text or ''
+  if vim.fn.strdisplaywidth(text) > width then
+    local out = text
+    while vim.fn.strdisplaywidth(out) > width - 1 and vim.fn.strchars(out) > 0 do
+      out = vim.fn.strcharpart(out, 0, vim.fn.strchars(out) - 1)
+    end
+    text = out .. '…'
+  end
+  return text .. string.rep(' ', math.max(0, width - vim.fn.strdisplaywidth(text)))
+end
+
+local function button_row(buttons, width)
+  local weights, total = {}, 0
+  for index, button in ipairs(buttons) do
+    weights[index] = button.primary and 1.45 or 1
+    total = total + weights[index]
+  end
+  local sizes, used = {}, 0
+  for index = 1, #buttons do
+    local size = index == #buttons and (width - used)
+      or math.floor(width * weights[index] / total)
+    size = math.max(8, size)
+    sizes[index] = size
+    used = used + size
+  end
+  if used > width then sizes[#sizes] = math.max(1, sizes[#sizes] - (used - width)) end
+  local lines, ranges, first = { '', '', '' }, {}, 1
+  for index, button in ipairs(buttons) do
+    local size = sizes[index]
+    local card = ui().button_lines(button.label, size, button.icon or ui().icon(button.label))
+    for row = 1, 3 do lines[row] = lines[row] .. card[row] end
+    ranges[#ranges + 1] = {
+      label = button.label,
+      first = first,
+      last = first + size - 1,
+      action = button.action,
+      primary = button.primary,
+    }
+    first = first + size
+  end
+  return lines, ranges
+end
+
+local function build(spec)
+  local state = M.state
+  local width, height = state.width, state.height
+  local inner = math.max(10, width)
+  local lines, hits, marks = {}, {}, {}
+
+  local function push(text, hl, action, action_first, action_last)
+    local line = fit(text, inner)
+    lines[#lines + 1] = line
+    local row = #lines
+    if hl then marks[#marks + 1] = { row = row, hl = hl } end
+    if action then
+      hits[#hits + 1] = { line = row, first = action_first or 1, last = action_last or inner, action = action }
+    end
+    return row
+  end
+
+  push(spec.title or 'Drafts', 'Title')
+  for _, line in ipairs(spec.subtitle or {}) do push(line, 'Comment') end
+  if not spec.subtitle or #spec.subtitle == 0 then push('') end
+  push('')
+
+  local body = spec.body or {}
+  local buttons = spec.buttons or {}
+  local body_room = math.max(1, height - #lines - 4)
+  local total = #body
+  local max_scroll = math.max(0, total - body_room)
+  state.scroll = math.max(0, math.min(state.scroll or 0, max_scroll))
+  local first = state.scroll + 1
+  local last = math.min(total, first + body_room - 1)
+
+  if state.scroll > 0 then push(('  ▲ %d more'):format(state.scroll), 'Comment') end
+  for index = first, last do
+    local item = body[index]
+    if type(item) == 'string' then item = { text = item } end
+    local row = push(item.text, item.hl)
+    for _, range in ipairs(item.hits or {}) do
+      hits[#hits + 1] = { line = row, first = range.first or 1, last = range.last or inner,
+        action = range.action }
+    end
+    if item.action then
+      hits[#hits + 1] = { line = row, first = item.first or 1, last = item.last or inner,
+        action = item.action }
+    end
+  end
+  local below = total - last
+  if below > 0 then push(('  ▼ %d more'):format(below), 'Comment') end
+
+  while #lines < height - 3 do push('') end
+  local button_lines, button_ranges = button_row(buttons, width)
+  local button_start = #lines + 1
+  for _, line in ipairs(button_lines) do lines[#lines + 1] = line end
+  for _, range in ipairs(button_ranges) do
+    for row = 0, 2 do
+      hits[#hits + 1] = { line = button_start + row, first = range.first,
+        last = range.last, action = range.action, primary = range.primary }
+    end
+  end
+
+  return lines, hits, marks, button_start, button_ranges
+end
+
+function M.render()
+  local state = M.state
+  if not state or not api.nvim_buf_is_valid(state.buf) then return end
+  local spec = state.builder()
+  local lines, hits, marks, button_start, button_ranges = build(spec)
+  state.spec = spec
+  state.hits, state.button_start, state.buttons = hits, button_start, button_ranges
+  vim.bo[state.buf].modifiable = true
+  api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
+  vim.bo[state.buf].modifiable = false
+  api.nvim_buf_clear_namespace(state.buf, ns, 0, -1)
+  for _, mark in ipairs(marks) do
+    api.nvim_buf_set_extmark(state.buf, ns, mark.row - 1, 0, {
+      end_col = #lines[mark.row], hl_group = mark.hl,
+    })
+  end
+  for _, range in ipairs(button_ranges) do
+    if range.primary and range.action then
+      for row = 0, 2 do
+        api.nvim_buf_set_extmark(state.buf, ns, button_start + row - 1, range.first - 1, {
+          end_col = range.last, hl_group = 'AgentWinBarButton',
+        })
+      end
+    end
+  end
+end
+
+function M.hit(line, column)
+  local state = M.state
+  if not state then return false end
+  for _, hit in ipairs(state.hits or {}) do
+    if line == hit.line and column >= hit.first and column <= hit.last and hit.action then
+      hit.action()
+      return true
+    end
+  end
+  return false
+end
+
+local function click()
+  local state = M.state
+  if not state or not api.nvim_win_is_valid(state.win) then return end
+  local pos = vim.fn.getmousepos()
+  if pos.winid ~= state.win then return end
+  M.hit(pos.line, pos.column)
+end
+
+local function scroll(delta)
+  local state = M.state
+  if not state then return end
+  state.scroll = math.max(0, (state.scroll or 0) + delta)
+  M.render()
+end
+
+function M.close()
+  local state = M.state
+  M.state = nil
+  if not state then return end
+  local on_close = state.on_close
+  if state.win and api.nvim_win_is_valid(state.win) then pcall(api.nvim_win_close, state.win, true) end
+  if state.buf and api.nvim_buf_is_valid(state.buf) then pcall(api.nvim_buf_delete, state.buf, { force = true }) end
+  if state.origin and api.nvim_win_is_valid(state.origin) then pcall(api.nvim_set_current_win, state.origin) end
+  if on_close then on_close() end
+end
+
+function M.open(builder, opts)
+  M.close()
+  opts = opts or {}
+  local width, height, mobile = dims()
+  local origin = api.nvim_get_current_win()
+  if mobile then
+    local current = ui().state()
+    if current and current.win and api.nvim_win_is_valid(current.win) then origin = current.win end
+  end
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].filetype = 'text'
+  local row = mobile and 0 or math.max(1, math.floor((vim.o.lines - height) / 2) - 1)
+  local col = mobile and 0 or math.floor((vim.o.columns - width) / 2)
+  local win = api.nvim_open_win(buf, true, {
+    relative = 'editor', row = row, col = col, width = width, height = height,
+    border = 'none', style = 'minimal', zindex = 100, mouse = true,
+  })
+  vim.wo[win].wrap = false
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].signcolumn = 'no'
+  vim.wo[win].foldcolumn = '0'
+  vim.wo[win].winhighlight = 'Normal:NormalFloat,WinBar:Title'
+  M.state = { buf = buf, win = win, origin = origin, builder = builder,
+    width = width, height = height, mobile = mobile, scroll = 0, on_close = opts.on_close }
+  vim.keymap.set('n', '<LeftMouse>', click, { buffer = buf, desc = 'Choose sheet action' })
+  vim.keymap.set('n', '<Esc>', function() M.close() end, { buffer = buf, desc = 'Close sheet' })
+  vim.keymap.set('n', 'q', function() M.close() end, { buffer = buf, desc = 'Close sheet' })
+  vim.keymap.set('n', '<Down>', function() scroll(1) end, { buffer = buf })
+  vim.keymap.set('n', '<Up>', function() scroll(-1) end, { buffer = buf })
+  vim.keymap.set('n', '<C-d>', function() scroll(5) end, { buffer = buf })
+  vim.keymap.set('n', '<C-u>', function() scroll(-5) end, { buffer = buf })
+  vim.keymap.set('n', '<ScrollWheelDown>', function() scroll(2) end, { buffer = buf })
+  vim.keymap.set('n', '<ScrollWheelUp>', function() scroll(-2) end, { buffer = buf })
+  M.render()
+end
+
+function M.update(builder)
+  if not M.state then return end
+  if builder then M.state.builder = builder end
+  M.render()
+end
+
+-- Test and keyboard hooks: activate a button by its visible label.
+function M.activate(label)
+  local state = M.state
+  if not state then return false end
+  for _, button in ipairs(state.buttons or {}) do
+    if button.label == label or button.label:find(label, 1, true) == 1 then
+      if button.action then button.action() end
+      return true
+    end
+  end
+  return false
+end
+
+function M.active() return M.state ~= nil end
+
+return M

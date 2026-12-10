@@ -3,6 +3,7 @@ local M = { state = { count = 0, pending = 0, at = 0 } }
 local api = vim.api
 
 local function ui() return require('layout_ui') end
+local function panel() return require('notes_panel') end
 local function feedback(text) require('agent_ui').feedback(text) end
 
 local function json_decode(text)
@@ -55,9 +56,7 @@ end
 
 function M.label()
   local count = M.state.count or 0
-  if (M.state.pending_batches or 0) > 0 then return ('Notes %d!'):format(count) end
-  if (M.state.changed or 0) > 0 and count > 0 then return ('Notes %d*'):format(count) end
-  return ('Notes %d'):format(count)
+  return ('Drafts %d'):format(count)
 end
 
 function M.invalidate()
@@ -68,7 +67,7 @@ function M.invalidate()
 end
 
 function M.refresh(done)
-  if M.form then
+  if M.form or panel().active() then
     if done then done(M.state) end
     return
   end
@@ -448,6 +447,7 @@ function M.close()
   if state.origin and api.nvim_win_is_valid(state.origin) then
     pcall(api.nvim_set_current_win, state.origin)
   end
+  if M.bar then M.draw_bar() end
 end
 
 local open_form
@@ -460,6 +460,8 @@ local function focus_text()
   end
 end
 
+local save_form
+
 function M.cancel()
   local state = M.form
   if not state or not api.nvim_buf_is_valid(state.text_buf) then return end
@@ -467,26 +469,13 @@ function M.cancel()
   if text:match('^%s*$') then M.close(); return end
   ui().actions({
     { label = 'Keep editing', icon = '✎', action = function() end },
-    { label = 'Discard draft', icon = '×', action = function() M.close() end },
+    { label = 'Save draft', icon = '▤', action = function() save_form(false) end },
+    { label = 'Discard note', icon = '×', action = function() M.close() end },
   }, 'Discard this note?', nil, nil, nil, function() vim.schedule(focus_text) end)
 end
 
-local function save_form()
-  local state = M.form
-  if not state or not api.nvim_buf_is_valid(state.text_buf) then return end
-  local lines = api.nvim_buf_get_lines(state.text_buf, 0, -1, false)
-  local text = table.concat(lines, '\n')
-  if text:match('^%s*$') then
-    feedback('Write a note before saving')
-    vim.schedule(function()
-      if M.form == state and api.nvim_win_is_valid(state.text_win) then
-        api.nvim_set_current_win(state.text_win)
-        vim.cmd.startinsert()
-      end
-    end)
-    return
-  end
-  local payload = {
+local function form_payload(state, text)
+  return {
     path = state.context.path,
     side = state.context.side,
     line_start = state.context.line_start,
@@ -495,32 +484,101 @@ local function save_form()
     text = text,
     revision = state.context.revision,
   }
-  local root = state.context.root
-  local function add_note()
-    run({ 'pln', 'note', 'add' }, root, vim.json.encode(payload), function(code, _, _, stderr)
-      if code ~= 0 then
-        feedback('Note was not saved: ' .. vim.trim(stderr))
-        vim.schedule(function() open_form(state.context, text) end)
-        return
-      end
-      M.invalidate()
-      feedback('Draft saved · not sent')
-    end)
+end
+
+local function fail_save(state, message)
+  state.saving = false
+  if M.form == state and state.text_win and api.nvim_win_is_valid(state.text_win) then
+    vim.wo[state.text_win].winbar = ' Comment · ' .. state.context.revision.label
+      .. ' · save failed · text kept'
   end
-  M.close()
-  if state.context.revision.kind == 'last-turn' and state.context.revision.iteration then
+  feedback(message)
+end
+
+local function finish_save(state, code, value, stderr)
+  if M.form == state then state.saving = false end
+  if code ~= 0 then
+    fail_save(state, 'Note was not saved: ' .. vim.trim(stderr))
+    return
+  end
+  local editing = state.edit
+  if M.form == state then M.close() end
+  M.invalidate()
+  if editing then
+    feedback('Draft updated · not sent')
+    M.list()
+    return
+  end
+  local id = value and value.draft and value.draft.id
+  M.after_save(id, state.send_after)
+end
+
+save_form = function(send_after)
+  local state = M.form
+  if not state or not api.nvim_buf_is_valid(state.text_buf) or state.saving then return end
+  local lines = api.nvim_buf_get_lines(state.text_buf, 0, -1, false)
+  local text = table.concat(lines, '\n')
+  if text:match('^%s*$') then
+    feedback('Write a note first')
+    vim.schedule(function()
+      if M.form == state and api.nvim_win_is_valid(state.text_win) then
+        api.nvim_set_current_win(state.text_win)
+        vim.cmd.startinsert()
+      end
+    end)
+    return
+  end
+  local root = state.context.root
+  state.saving = true
+  state.send_after = send_after == true
+  if state.text_win and api.nvim_win_is_valid(state.text_win) then
+    vim.wo[state.text_win].winbar = ' Comment · ' .. state.context.revision.label
+      .. (send_after and ' · saving before send' or ' · saving draft')
+  end
+  local function write()
+    if state.edit then
+      run({ 'pln', 'note', 'update' }, root,
+        vim.json.encode({ id = state.edit, text = text }),
+        function(code, value, _, stderr) finish_save(state, code, value, stderr) end)
+    else
+      run({ 'pln', 'note', 'add' }, root, vim.json.encode(form_payload(state, text)),
+        function(code, value, _, stderr) finish_save(state, code, value, stderr) end)
+    end
+  end
+  if not state.edit and state.context.revision.kind == 'last-turn'
+    and state.context.revision.iteration then
     run({ 'pln', 'turn', 'reference', state.context.revision.iteration }, root, nil,
       function(code, _, _, stderr)
         if code ~= 0 then
-          feedback('Cannot retain this Last Turn revision: ' .. vim.trim(stderr))
-          vim.schedule(function() open_form(state.context, text) end)
+          fail_save(state, 'Cannot retain this Last Turn revision: ' .. vim.trim(stderr))
           return
         end
-        add_note()
+        write()
       end)
   else
-    add_note()
+    write()
   end
+end
+
+local function form_buttons(width)
+  local cancel = math.max(8, math.floor(width * 0.22))
+  local save = math.max(8, math.floor(width * 0.30))
+  local send = math.max(8, width - cancel - save)
+  if cancel + save + send > width then
+    send = math.max(1, width - cancel - save)
+  end
+  local labels = width < 34 and { cancel = 'Cancel', save = 'Save', send = 'Send' }
+    or { cancel = 'Cancel', save = 'Save draft', send = 'Send note' }
+  local left = ui().button_lines(labels.cancel, cancel, ui().icon('Close'))
+  local middle = ui().button_lines(labels.save, save, ui().icon('Save'))
+  local right = ui().button_lines(labels.send, send, ui().icon('Send notes'))
+  local lines = {}
+  for row = 1, 3 do lines[row] = left[row] .. middle[row] .. right[row] end
+  return lines, {
+    cancel = { 1, cancel },
+    save = { cancel + 1, cancel + save },
+    send = { cancel + save + 1, cancel + save + send },
+  }
 end
 
 local function layout_form(state)
@@ -534,25 +592,28 @@ local function layout_form(state)
   local top = mobile and 0 or math.max(1, math.floor((vim.o.lines - height) / 2) - 1)
   local col = mobile and 0 or math.floor((vim.o.columns - width) / 2)
   local text_height = math.max(4, height - preview - 3)
-  local preview_config = { relative = 'editor', row = top, col = col, width = width, height = preview,
-    border = 'none', style = 'minimal', focusable = false, zindex = 100 }
-  local text_config = { relative = 'editor', row = top + preview, col = col, width = width, height = text_height,
-    border = 'none', style = 'minimal', zindex = 100 }
-  local footer_config = { relative = 'editor', row = top + preview + text_height, col = col, width = width,
-    height = 3, border = 'none', style = 'minimal', zindex = 100 }
-  api.nvim_win_set_config(state.preview_win, preview_config)
-  api.nvim_win_set_config(state.text_win, text_config)
-  api.nvim_win_set_config(state.footer_win, footer_config)
-  local buttons = {}
-  local left = math.max(10, math.floor((width - 1) * 2 / 3))
-  local right = math.max(8, width - left)
-  local save = ui().button_lines('Save draft', left, ui().icon('Save'))
-  local cancel = ui().button_lines('Cancel', right, ui().icon('Close'))
-  for row = 1, 3 do buttons[row] = save[row] .. cancel[row] end
+  local footer_row, preview_row, text_row
+  if mobile then
+    footer_row = top
+    preview_row = top + 3
+    text_row = preview_row + preview
+  else
+    preview_row = top
+    text_row = top + preview
+    footer_row = text_row + text_height
+  end
+  api.nvim_win_set_config(state.preview_win, { relative = 'editor', row = preview_row, col = col,
+    width = width, height = preview, border = 'none', style = 'minimal', focusable = false, zindex = 100 })
+  api.nvim_win_set_config(state.text_win, { relative = 'editor', row = text_row, col = col,
+    width = width, height = text_height, border = 'none', style = 'minimal', zindex = 100 })
+  api.nvim_win_set_config(state.footer_win, { relative = 'editor', row = footer_row, col = col,
+    width = width, height = 3, border = 'none', style = 'minimal', zindex = 100 })
+  local buttons, ranges = form_buttons(width)
   vim.bo[state.footer_buf].modifiable = true
   api.nvim_buf_set_lines(state.footer_buf, 0, -1, false, buttons)
   vim.bo[state.footer_buf].modifiable = false
-  state.save_last = left
+  state.ranges = ranges
+  state.mobile = mobile
 end
 
 local function footer_click()
@@ -560,11 +621,17 @@ local function footer_click()
   if not state or not api.nvim_win_is_valid(state.footer_win) then return end
   local pos = vim.fn.getmousepos()
   if pos.winid ~= state.footer_win then return end
-  if pos.wincol <= (state.save_last or 0) then save_form() else M.cancel() end
+  local column = pos.wincol
+  local ranges = state.ranges or {}
+  local function inside(range) return range and column >= range[1] and column <= range[2] end
+  if inside(ranges.cancel) then M.cancel()
+  elseif inside(ranges.save) then save_form(false)
+  elseif inside(ranges.send) then save_form(true) end
 end
 
-open_form = function(context, initial)
+open_form = function(context, initial, edit)
   M.close()
+  M.hide_bar()
   local origin = api.nvim_get_current_win()
   if ui().active() then
     local current = ui().state()
@@ -586,20 +653,23 @@ open_form = function(context, initial)
   local top = mobile and 0 or math.max(1, math.floor((vim.o.lines - height) / 2) - 1)
   local col = mobile and 0 or math.floor((vim.o.columns - width) / 2)
   local text_height = math.max(4, height - preview_height - 3)
+  local preview_row = mobile and (top + 3) or top
+  local text_row = preview_row + preview_height
+  local footer_row = mobile and top or (text_row + text_height)
   local preview_buf = api.nvim_create_buf(false, true)
   vim.bo[preview_buf].bufhidden = 'wipe'
   vim.bo[preview_buf].modifiable = true
   api.nvim_buf_set_lines(preview_buf, 0, -1, false, excerpt_lines)
   vim.bo[preview_buf].modifiable = false
   local preview_win = api.nvim_open_win(preview_buf, false, {
-    relative = 'editor', row = top, col = col, width = width, height = preview_height,
+    relative = 'editor', row = preview_row, col = col, width = width, height = preview_height,
     border = 'none', style = 'minimal', focusable = false, zindex = 100,
   })
   local side = context.side == 'old' and 'old side' or (context.side == 'new' and 'new side' or 'file')
   local location = context.patch
     and ('%s · patch lines %d-%d'):format(context.path, context.line_start, context.line_end)
     or ('%s:%d-%d'):format(context.path, context.line_start, context.line_end)
-  vim.wo[preview_win].winbar = (' Note · %s · %s '):format(location, side)
+  vim.wo[preview_win].winbar = (' %s · %s · %s '):format(edit and 'Edit note' or 'New note', location, side)
   vim.wo[preview_win].wrap = false
   vim.wo[preview_win].number = false
   vim.wo[preview_win].signcolumn = 'no'
@@ -612,10 +682,11 @@ open_form = function(context, initial)
     api.nvim_buf_set_lines(text_buf, 0, -1, false, vim.split(initial, '\n', { plain = true }))
   end
   local text_win = api.nvim_open_win(text_buf, false, {
-    relative = 'editor', row = top + preview_height, col = col, width = width,
+    relative = 'editor', row = text_row, col = col, width = width,
     height = text_height, border = 'none', style = 'minimal', zindex = 100,
   })
-  vim.wo[text_win].winbar = ' Comment · ' .. context.revision.label .. ' · draft only'
+  vim.wo[text_win].winbar = ' Comment · ' .. context.revision.label
+    .. (edit and ' · editing draft' or ' · not saved')
     .. (mobile and ' ' or ' · Ctrl-S Save ')
   vim.wo[text_win].wrap = true
   vim.wo[text_win].linebreak = true
@@ -628,17 +699,19 @@ open_form = function(context, initial)
   local footer_buf = api.nvim_create_buf(false, true)
   vim.bo[footer_buf].bufhidden = 'wipe'
   local footer_win = api.nvim_open_win(footer_buf, false, {
-    relative = 'editor', row = top + preview_height + text_height, col = col,
+    relative = 'editor', row = footer_row, col = col,
     width = width, height = 3, border = 'none', style = 'minimal', zindex = 100,
   })
   vim.w[footer_win].agent_note_footer = true
   M.form = { context = context, preview_buf = preview_buf, preview_win = preview_win,
     text_buf = text_buf, text_win = text_win, footer_buf = footer_buf, footer_win = footer_win,
-    origin = origin }
+    origin = origin, edit = edit and edit.id }
   layout_form(M.form)
   for _, key in ipairs({ '<C-s>', '<D-s>' }) do
-    vim.keymap.set({ 'n', 'i' }, key, save_form, { buffer = text_buf, desc = 'Save review note' })
+    vim.keymap.set({ 'n', 'i' }, key, function() save_form(false) end,
+      { buffer = text_buf, desc = 'Save review note' })
   end
+  vim.keymap.set('n', '<C-Enter>', function() save_form(true) end, { buffer = text_buf })
   vim.keymap.set('n', '<Esc>', M.cancel, { buffer = text_buf, desc = 'Cancel review note' })
   vim.keymap.set('n', '<LeftMouse>', '<Cmd>startinsert<CR>', { buffer = text_buf, desc = 'Write review note' })
   vim.keymap.set('n', '<LeftMouse>', footer_click, { buffer = footer_buf, expr = false })
@@ -672,172 +745,510 @@ end
 
 function M.relayout()
   if M.form then layout_form(M.form) end
+  if panel().active() then
+    local state = panel().state
+    if state and state.builder then panel().open(state.builder) end
+  end
+  M.draw_bar()
 end
 
--- Exposed for checks; the editor UI binds this to Save and C-s.
-function M.save() save_form() end
+-- Exposed for checks; the editor UI binds these to Save and Send.
+function M.save() save_form(false) end
+function M.send_note() save_form(true) end
 
-local function draft_label(draft)
-  local mark = draft.selected and '[x]' or '[ ]'
-  local first = (draft.text or ''):match('[^\n]+') or ''
-  local status = ''
-  if draft.unavailable then status = '! '
-  elseif draft.changed then status = '● '
-  elseif draft.status == 'sending' then status = '… ' end
-  return ('%s %s%s:%d-%d · %s'):format(mark, status, draft.path,
-    draft.line_start, draft.line_end, first)
+local function first_line(text)
+  local line = (text or ''):match('[^\n]+') or ''
+  return vim.trim(line)
+end
+
+local function side_name(side)
+  return side == 'old' and 'old side' or (side == 'new' and 'new side' or 'file')
+end
+
+local function revision_name(draft)
+  local revision = draft.revision or {}
+  return revision.label or revision.kind or ''
+end
+
+local function status_word(draft)
+  if draft.unavailable then return 'Code unavailable' end
+  if draft.changed then return 'Code changed' end
+  return 'Code unchanged'
+end
+
+local function status_hl(draft)
+  return (draft.changed or draft.unavailable) and 'TesseraChanged' or 'Comment'
 end
 
 local function target_label(recipient)
   if not recipient then return nil end
-  return recipient.host .. ' ' .. (recipient.session or ''):sub(1, 8)
+  return recipient.host .. ' · ' .. (recipient.session or ''):sub(1, 8)
 end
 
-local function send_ids(ids, root, target)
-  run({ 'pln', 'note', 'send' }, root, vim.json.encode({ ids = ids }),
-    function(code, value, _, stderr)
-      if code ~= 0 then feedback('Send failed: ' .. vim.trim(stderr)); return end
-      if value and value.status == 'accepted' then
-        feedback(('Sent %d note(s) to %s'):format(#ids, target or 'the assigned agent'))
-      elseif value and value.status == 'pending' then
-        feedback('An earlier batch is awaiting confirmation; retry it first')
-      elseif value and value.status == 'unconfirmed' then
-        feedback('Delivery not confirmed; retry in Notes reuses the same message')
-      else
-        feedback((value and value.message) or 'Nothing was sent')
-      end
-      M.force, M.state.at = true, 0
-      M.list()
-    end)
-end
-
-function M.confirm_send(ids, data, root)
-  local target = target_label(data.recipient)
-  if not target then
-    ui().actions({
-      { label = 'Choose an agent…', icon = '✎', action = function()
-        require('browser_review').choose_agent(root, feedback, function(ok)
-          M.force, M.state.at = true, 0
-          if ok then M.list() else M.redraw() end
-        end, true)
-      end },
-      { label = 'Review notes', icon = '✎', action = function() M.list() end },
-      { label = 'Close', icon = '×', action = function() end },
-    }, 'No agent assigned · drafts stay unsent', function() M.list() end)
-    return
-  end
-  local total = #(data.drafts or {})
-  local changed = 0
+local function all_included(data)
+  local included = {}
   for _, draft in ipairs(data.drafts or {}) do
-    if draft.selected and (draft.changed or draft.unavailable) then changed = changed + 1 end
+    if draft.status == 'draft' then included[draft.id] = true end
   end
-  local title = ('Send %d of %d %s?'):format(#ids, total, total == 1 and 'note' or 'notes')
-  if changed > 0 then
-    title = title .. (' · %d changed, original code kept'):format(changed)
+  return included
+end
+
+local function count_included(data, included)
+  local count = 0
+  for _, draft in ipairs(data.drafts or {}) do
+    if included[draft.id] and draft.status == 'draft' then count = count + 1 end
   end
-  ui().actions({
-    { label = 'Review notes', icon = '✎', action = function() M.list() end },
-    { label = ('Send %d to %s'):format(#ids, target), icon = '↗', action = function()
-      send_ids(ids, root, target)
-    end },
-    { label = 'Cancel', icon = '×', action = function() end },
-  }, title, function() M.list() end)
+  return count
+end
+
+local function update_state(data)
+  M.state.count = #(data.drafts or {})
+  M.state.pending_batches = #(data.pending or {})
+  M.state.recipient = data.recipient
+  M.state.changed = 0
+  for _, draft in ipairs(data.drafts or {}) do
+    if draft.changed or draft.unavailable then M.state.changed = M.state.changed + 1 end
+  end
+  M.state.at = vim.uv.now()
+  M.redraw()
+end
+
+local function fit(text, width)
+  if vim.fn.strdisplaywidth(text) > width then
+    local out = text
+    while vim.fn.strdisplaywidth(out) > width - 1 and vim.fn.strchars(out) > 0 do
+      out = vim.fn.strcharpart(out, 0, vim.fn.strchars(out) - 1)
+    end
+    text = out .. '…'
+  end
+  return text
+end
+
+function M.hide_bar()
+  if M.bar_win and api.nvim_win_is_valid(M.bar_win) then pcall(api.nvim_win_close, M.bar_win, true) end
+  if M.bar_buf and api.nvim_buf_is_valid(M.bar_buf) then pcall(api.nvim_buf_delete, M.bar_buf, { force = true }) end
+  M.bar_win, M.bar_buf = nil, nil
+end
+
+function M.draw_bar()
+  M.hide_bar()
+  local state = M.bar
+  if not state or M.form or panel().active() then return end
+  local mobile = ui().active()
+  local width = math.max(10, vim.o.columns)
+  local height = 1
+  local row = math.max(0, vim.o.lines - vim.o.cmdheight - height - 1)
+  local text = state.text
+  if mobile then text = text .. (' · Drafts %d'):format(M.state.count or 0) end
+  local lines = { fit((' %s'):format(text), width) }
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].modifiable = true
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  local win = api.nvim_open_win(buf, false, {
+    relative = 'editor', row = row, col = 0, width = width, height = height,
+    border = 'none', style = 'minimal', focusable = false, zindex = 95, mouse = true,
+  })
+  vim.wo[win].wrap = false
+  vim.wo[win].number = false
+  vim.wo[win].signcolumn = 'no'
+  vim.wo[win].winhighlight = 'Normal:NormalFloat,WinBar:Title'
+  M.bar_win, M.bar_buf = win, buf
+end
+
+function M.set_bar(text)
+  M.bar = { text = text }
+  M.draw_bar()
+end
+
+function M.clear_bar()
+  M.bar = nil
+  M.draw_bar()
+end
+
+function M.after_save(id, send_after)
+  local root = M.worktree()
+  run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, data, _, stderr)
+    if code ~= 0 or not data then
+      feedback('Draft saved')
+      M.invalidate()
+      return
+    end
+    data = normalize(data)
+    data.worktree = data.worktree or root
+    update_state(data)
+    if #(data.pending or {}) > 0 then
+      M.open_pending(data, root)
+      return
+    end
+    if send_after and id then
+      M.open_sheet(data, root, { [id] = true })
+      return
+    end
+    local count = #(data.drafts or {})
+    M.set_bar(('✓ Draft saved · Send all %d'):format(count))
+  end)
+end
+
+local function check_connected(root, recipient, callback)
+  run({ 'pln', 'agent', '--json' }, root, nil, function(code, value)
+    if code ~= 0 or not value then callback(nil); return end
+    local agents = value.agents ~= vim.NIL and value.agents or {}
+    local connected = false
+    for _, agent in ipairs(agents) do
+      if agent.host == recipient.host and agent.session == recipient.session then
+        connected = true
+      end
+    end
+    callback(connected)
+  end)
+end
+
+local function send_sheet(data, root, included, context)
+  return function()
+    local drafts = data.drafts or {}
+    local total = #drafts
+    local count = count_included(data, included)
+    local changed = 0
+    for _, draft in ipairs(drafts) do
+      if included[draft.id] and (draft.changed or draft.unavailable) then changed = changed + 1 end
+    end
+    local subtitle = {}
+    if data.recipient then
+      subtitle[#subtitle + 1] = 'To ' .. target_label(data.recipient)
+    else
+      subtitle[#subtitle + 1] = 'No agent assigned · drafts stay local'
+    end
+    subtitle[#subtitle + 1] = ('%d of %d included'):format(count, total)
+      .. (changed > 0 and (' · %d code changed'):format(changed) or '')
+    if context.connected == false and data.recipient then
+      subtitle[#subtitle + 1] = 'Agent disconnected · Send anyway stays explicit'
+    end
+    local body = {}
+    if total == 0 then
+      body[#body + 1] = { text = 'No drafts for this worktree.', hl = 'Comment' }
+      body[#body + 1] = 'Select code, then choose Add note.'
+    else
+      for _, draft in ipairs(drafts) do
+        local mark = included[draft.id] and '[x]' or '[ ]'
+        local pending = draft.status ~= 'draft'
+        local toggle = function()
+          if pending then
+            feedback('This note is in the pending batch; retry or discard it first')
+            return
+          end
+          included[draft.id] = not included[draft.id]
+          panel().update()
+        end
+        body[#body + 1] = {
+          text = ('%s %s:%d-%d · %s · %s'):format(mark, draft.path, draft.line_start,
+            draft.line_end, side_name(draft.side), revision_name(draft)),
+          action = toggle,
+        }
+        body[#body + 1] = { text = ('    "%s"'):format(first_line(draft.text)), hl = 'Comment' }
+        body[#body + 1] = { text = '    ' .. status_word(draft), hl = status_hl(draft) }
+        body[#body + 1] = { text = '' }
+      end
+    end
+    local buttons = {
+      { label = 'Close', icon = '×', action = function() panel().close() end },
+    }
+    if total > 0 then
+      buttons[#buttons + 1] = { label = 'Edit drafts', icon = '✎', action = function()
+        M.open_edit(data, root, included)
+      end }
+    end
+    if not data.recipient then
+      buttons[#buttons + 1] = { label = 'Assign agent…', icon = '✎', primary = true,
+        action = function() M.assign(root, data, included) end }
+    elseif count == 0 then
+      if #buttons < 2 then
+        buttons[#buttons + 1] = { label = 'Add note', icon = '✎', primary = true,
+          action = function() panel().close(); M.compose() end }
+      else
+        buttons[#buttons].primary = true
+      end
+    else
+      local label = count == 1 and 'Send 1 note' or ('Send %d notes'):format(count)
+      if context.connected == false then label = 'Send anyway' end
+      buttons[#buttons + 1] = { label = label, icon = '↗', primary = true,
+        action = function() M.deliver(data, root, included) end }
+    end
+    return { title = ('Drafts · %d'):format(total), subtitle = subtitle, body = body, buttons = buttons }
+  end
+end
+
+function M.open_sheet(data, root, included)
+  if not data then return end
+  M.hide_bar()
+  data = normalize(data)
+  data.worktree = data.worktree or root
+  if #(data.pending or {}) > 0 then M.open_pending(data, root); return end
+  update_state(data)
+  included = included or all_included(data)
+  local context = { connected = nil }
+  local builder = send_sheet(data, root, included, context)
+  panel().open(builder, { on_close = function() M.draw_bar() end })
+  if data.recipient then
+    check_connected(root, data.recipient, function(connected)
+      context.connected = connected
+      if panel().active() then panel().update(builder) end
+    end)
+  end
+end
+
+function M.assign(root, data, included)
+  panel().close()
+  require('browser_review').choose_agent(root, feedback, function(ok)
+    if not ok then M.open_sheet(data, root, included); return end
+    M.reload_sheet(root, included)
+  end, true)
+end
+
+function M.reload_sheet(root, included)
+  run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, value, _, stderr)
+    if code ~= 0 or not value then feedback('Cannot inspect notes: ' .. vim.trim(stderr)); return end
+    value = normalize(value)
+    value.worktree = value.worktree or root
+    if #(value.pending or {}) > 0 then M.open_pending(value, root); return end
+    M.open_sheet(value, root, included)
+  end)
+end
+
+local function edit_sheet(data, root, included)
+  return function()
+    local drafts = data.drafts or {}
+    local total = #drafts
+    local count = count_included(data, included)
+    local body = {}
+    if total == 0 then
+      body[#body + 1] = { text = 'No drafts for this worktree.', hl = 'Comment' }
+    end
+    for _, draft in ipairs(drafts) do
+      local pending = draft.status ~= 'draft'
+      local toggle = function()
+        if pending then
+          feedback('This note is in the pending batch; retry or discard it first')
+          return
+        end
+        included[draft.id] = not included[draft.id]
+        panel().update()
+      end
+      body[#body + 1] = {
+        text = ('%s %s:%d-%d · %s'):format(included[draft.id] and '[x]' or '[ ]',
+          draft.path, draft.line_start, draft.line_end, revision_name(draft)),
+        action = toggle,
+      }
+      body[#body + 1] = { text = ('    "%s"'):format(first_line(draft.text)), hl = 'Comment' }
+      local line = '    ' .. status_word(draft)
+      local item = { text = line, hl = status_hl(draft), hits = {} }
+      if not pending then
+        item.text = line .. '  ·  [ Edit text ]  [ Remove ]'
+        local edit_at = item.text:find('Edit text', 1, true)
+        local remove_at = item.text:find('Remove', 1, true)
+        item.hits[#item.hits + 1] = { first = edit_at - 1, last = edit_at + 8,
+          action = function() M.edit_draft(draft) end }
+        item.hits[#item.hits + 1] = { first = remove_at - 1, last = remove_at + 5,
+          action = function() M.confirm_remove(data, root, draft, included) end }
+      end
+      body[#body + 1] = item
+      body[#body + 1] = { text = '' }
+    end
+    return {
+      title = ('Edit drafts · %d of %d included'):format(count, total),
+      subtitle = data.recipient and ('To ' .. target_label(data.recipient))
+        or 'No agent assigned · drafts stay local',
+      body = body,
+      buttons = {
+        { label = 'Close', icon = '×', action = function() M.open_sheet(data, root, included) end },
+        { label = 'Done', icon = '✓', primary = true, action = function()
+          M.open_sheet(data, root, included)
+        end },
+      },
+    }
+  end
+end
+
+function M.open_edit(data, root, included)
+  M.hide_bar()
+  panel().open(edit_sheet(data, root, included), { on_close = function() M.draw_bar() end })
+end
+
+function M.edit_draft(draft)
+  panel().close()
+  local context = {
+    path = draft.path, side = draft.side,
+    line_start = draft.line_start, line_end = draft.line_end,
+    excerpt = draft.excerpt, revision = draft.revision, root = M.worktree(),
+  }
+  vim.schedule(function() open_form(context, draft.text, { id = draft.id }) end)
+end
+
+function M.confirm_remove(data, root, draft, included)
+  M.hide_bar()
+  local warning = draft.changed and 'Code changed; the original excerpt is kept.' or ''
+  panel().open(function()
+    return {
+      title = 'Remove draft?',
+      subtitle = { ('%s:%d-%d'):format(draft.path, draft.line_start, draft.line_end) },
+      body = {
+        { text = ('"%s"'):format(first_line(draft.text)), hl = 'Comment' },
+        { text = warning ~= '' and warning or 'This only removes the local draft; nothing is sent.' },
+      },
+      buttons = {
+        { label = 'Keep draft', icon = '‹', action = function() M.open_edit(data, root, included) end },
+        { label = 'Remove draft', icon = '×', primary = true, action = function()
+          run({ 'pln', 'note', 'delete', draft.id }, root, nil, function(code, _, _, stderr)
+            if code ~= 0 then feedback('Cannot remove draft: ' .. vim.trim(stderr)); return end
+            feedback('Draft removed')
+            included[draft.id] = nil
+            M.reload_sheet(root, included)
+          end)
+        end },
+      },
+    }
+  end, { on_close = function() M.draw_bar() end })
+end
+
+function M.deliver(data, root, included)
+  local ids = {}
+  for _, draft in ipairs(data.drafts or {}) do
+    if included[draft.id] and draft.status == 'draft' then ids[#ids + 1] = draft.id end
+  end
+  if #ids == 0 then feedback('Select at least one note first'); return end
+  run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, value, _, stderr)
+    if code ~= 0 or not value then feedback('Cannot inspect notes: ' .. vim.trim(stderr)); return end
+    value = normalize(value)
+    if #(value.pending or {}) > 0 then M.open_pending(value, root); return end
+    local target = value.recipient
+    if not target then
+      feedback('No agent is assigned; nothing was sent')
+      M.open_sheet(value, root, included)
+      return
+    end
+    if data.recipient and (target.host ~= data.recipient.host
+      or target.session ~= data.recipient.session) then
+      feedback('Recipient changed · review again')
+      M.open_sheet(value, root, included)
+      return
+    end
+    local alive = {}
+    for _, draft in ipairs(value.drafts or {}) do alive[draft.id] = draft end
+    for _, id in ipairs(ids) do
+      if not alive[id] or alive[id].status ~= 'draft' then
+        feedback('Drafts changed · review again')
+        M.open_sheet(value, root, included)
+        return
+      end
+    end
+    panel().close()
+    run({ 'pln', 'note', 'send' }, root, vim.json.encode({ ids = ids }), function(rc, result, _, send_stderr)
+      if rc ~= 0 then
+        feedback('Send failed: ' .. vim.trim(send_stderr))
+        M.reload_sheet(root, included)
+        return
+      end
+      if result and result.status == 'accepted' then
+        M.clear_bar()
+        M.set_bar(('✓ Sent %d %s · %s'):format(#ids, #ids == 1 and 'note' or 'notes',
+          target_label(target)))
+        M.invalidate()
+      elseif result and result.status == 'unconfirmed' then
+        feedback('Delivery not confirmed · Retry reuses the same message')
+        M.invalidate()
+        M.reload_sheet(root, included)
+      else
+        feedback((result and (result.message or result.status)) or 'Nothing was sent')
+        M.reload_sheet(root, included)
+      end
+    end)
+  end)
+end
+
+function M.open_pending(data, root)
+  M.hide_bar()
+  data = normalize(data)
+  local row = (data.pending or {})[1]
+  if not row then M.open_sheet(data, root, nil); return end
+  local sending = {}
+  for _, draft in ipairs(data.drafts or {}) do
+    if draft.status == 'sending' then sending[#sending + 1] = draft end
+  end
+  local receipt = row.receipt or ''
+  receipt = receipt:match('([^/]+)$') or receipt
+  M.set_bar('! Delivery not confirmed')
+  panel().open(function()
+    local body = {
+      { text = 'The native request may already exist. Retry reuses the same message.', hl = 'Comment' },
+      { text = '' },
+    }
+    for _, draft in ipairs(sending) do
+      body[#body + 1] = { text = ('%s:%d-%d · "%s"'):format(draft.path,
+        draft.line_start, draft.line_end, first_line(draft.text)) }
+    end
+    return {
+      title = ('Pending delivery · %d %s'):format(row.count or #sending,
+        (row.count or #sending) == 1 and 'note' or 'notes'),
+      subtitle = {
+        (data.recipient and ('To ' .. target_label(data.recipient)) or 'No agent assigned'),
+        'Receipt ' .. receipt,
+      },
+      body = body,
+      buttons = {
+        { label = 'Close', icon = '×', action = function() panel().close() end },
+        { label = 'Discard…', icon = '×', action = function() M.confirm_discard(data, root) end },
+        { label = 'Retry', icon = '↻', primary = true, action = function()
+          run({ 'pln', 'note', 'retry' }, root, '{}', function(code, value, _, stderr)
+            if code ~= 0 then feedback('Retry failed: ' .. vim.trim(stderr)); return end
+            if value and value.status == 'accepted' then
+              panel().close()
+              M.clear_bar()
+              M.set_bar(('✓ Sent %d %s · %s'):format(value.count or 0,
+                (value.count or 0) == 1 and 'note' or 'notes',
+                value.recipient and target_label(value.recipient) or 'the assigned agent'))
+              M.invalidate()
+            else
+              feedback('Still not confirmed · the same message was reused')
+              M.reload_sheet(root, nil)
+            end
+          end)
+        end },
+      },
+    }
+  end, { on_close = function() M.draw_bar() end })
+end
+
+function M.confirm_discard(data, root)
+  M.hide_bar()
+  panel().open(function()
+    return {
+      title = 'Discard pending batch?',
+      subtitle = { 'Notes return to Drafts, unselected.' },
+      body = {
+        { text = 'A native request may already exist; sending again can duplicate it.', hl = 'TesseraChanged' },
+      },
+      buttons = {
+        { label = 'Keep pending', icon = '‹', action = function() M.open_pending(data, root) end },
+        { label = 'Discard batch', icon = '×', primary = true, action = function()
+          run({ 'pln', 'note', 'discard' }, root, '{}', function(code, value, _, stderr)
+            if code ~= 0 then feedback('Discard failed: ' .. vim.trim(stderr)); return end
+            panel().close()
+            M.invalidate()
+            local count = value and value.count or 0
+            M.set_bar(('Drafts restored · %d unselected'):format(count))
+            feedback(value and value.warning or 'Pending batch discarded')
+          end)
+        end },
+      },
+    }
+  end, { on_close = function() M.draw_bar() end })
 end
 
 function M.render(data)
-  local entries = {}
+  data = normalize(data or {})
   local root = data.worktree or M.worktree()
-  if #(data.pending or {}) > 0 then
-    local pending = data.pending[1]
-    entries[#entries + 1] = {
-      label = ('Retry delivery · %d note(s)'):format(pending.count or 0), icon = '↻',
-      action = function()
-        run({ 'pln', 'note', 'retry' }, root, '{}', function(code, value, _, stderr)
-          if code ~= 0 then feedback('Retry failed: ' .. vim.trim(stderr)); return end
-          if value and value.status == 'accepted' then
-            feedback('Feedback sent to the assigned agent')
-          else
-            feedback('Delivery not confirmed; the saved receipt was retained')
-          end
-          M.force, M.state.at = true, 0
-          M.list()
-        end)
-      end,
-    }
-    entries[#entries + 1] = {
-      label = 'Discard pending batch…', icon = '×',
-      action = function()
-        ui().actions({
-          { label = 'Discard and keep notes unsent', action = function()
-            run({ 'pln', 'note', 'discard' }, root, '{}', function(code, value, _, stderr)
-              if code ~= 0 then feedback('Discard failed: ' .. vim.trim(stderr)); return end
-              feedback(value and value.warning or 'Pending batch discarded')
-              M.force, M.state.at = true, 0
-              M.list()
-            end)
-          end },
-          { label = 'Cancel', action = function() M.list() end },
-        }, 'Discard pending delivery?', function() M.list() end)
-      end,
-    }
-  end
-  local selected = 0
-  for _, draft in ipairs(data.drafts or {}) do
-    if draft.selected then selected = selected + 1 end
-    entries[#entries + 1] = {
-      label = draft_label(draft), icon = '✎',
-      action = function()
-        if draft.status ~= 'draft' then
-          feedback('This note is in the pending batch; retry or discard it')
-          return
-        end
-        run({ 'pln', 'note', 'update' }, root,
-          vim.json.encode({ id = draft.id, selected = not draft.selected }), function(code, _, _, stderr)
-            if code ~= 0 then feedback('Cannot update note: ' .. vim.trim(stderr)); return end
-            M.force, M.state.at = true, 0
-            M.list()
-          end)
-      end,
-    }
-  end
-  if #(data.drafts or {}) == 0 then
-    entries[#entries + 1] = { label = 'No unsent editor notes', icon = '✓', action = function() end }
-  end
-  if not data.recipient then
-    entries[#entries + 1] = { label = 'Choose an agent…', icon = '✎', action = function()
-      require('browser_review').choose_agent(root, feedback, function(ok)
-        M.force, M.state.at = true, 0
-        if ok then M.list() else M.redraw() end
-      end, true)
-    end }
-  end
-  if selected > 0 and #(data.pending or {}) == 0 and data.recipient then
-    table.insert(entries, 1, { label = ('Send %d'):format(selected), icon = '↗', action = function()
-      local ids = {}
-      for _, draft in ipairs(data.drafts or {}) do
-        if draft.selected then ids[#ids + 1] = draft.id end
-      end
-      M.confirm_send(ids, data, root)
-    end })
-  end
-  entries[#entries + 1] = { label = 'Close', icon = '×', action = function() end }
-  local changed = 0
-  for _, draft in ipairs(data.drafts or {}) do
-    if draft.changed or draft.unavailable then changed = changed + 1 end
-  end
-  local title
-  if #(data.pending or {}) > 0 then
-    title = ('Notes · pending delivery · %d note(s)'):format(#(data.drafts or {}))
-  else
-    title = ('Notes · %d selected of %d'):format(selected, #(data.drafts or {}))
-    if changed > 0 then title = title .. (' · %d changed'):format(changed) end
-  end
-  if data.recipient then
-    title = title .. ' · ' .. data.recipient.host .. ' ' .. (data.recipient.session or ''):sub(1, 8)
-  else
-    title = title .. ' · no agent assigned'
-  end
-  ui().actions(entries, title, nil, nil, nil, function() M.redraw() end)
+  M.open_sheet(data, root, nil)
 end
 
 function M.send_selected()
@@ -846,31 +1257,28 @@ function M.send_selected()
   run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, value, _, stderr)
     if code ~= 0 or not value then feedback('Cannot inspect notes: ' .. vim.trim(stderr)); return end
     value = normalize(value)
-    if #(value.pending or {}) > 0 then
-      feedback('A batch is awaiting delivery confirmation; retry or discard it in Notes')
-      M.list()
-      return
-    end
-    local ids = {}
+    value.worktree = value.worktree or root
+    if #(value.pending or {}) > 0 then M.open_pending(value, root); return end
+    local included = {}
+    local count = 0
     for _, draft in ipairs(value.drafts or {}) do
-      if draft.selected and draft.status == 'draft' then ids[#ids + 1] = draft.id end
+      if draft.selected and draft.status == 'draft' then included[draft.id] = true; count = count + 1 end
     end
-    if #ids == 0 then feedback('No selected unsent editor notes'); return end
-    M.confirm_send(ids, value, root)
+    if count == 0 then feedback('No selected unsent editor notes'); return end
+    M.open_sheet(value, root, included)
   end)
 end
 
 function M.list()
   if not M.available() then feedback('Install Tessera Review to use editor notes'); return end
+  if panel().active() then panel().close() end
   local root = M.worktree()
   run({ 'pln', 'note', 'list', '--json' }, root, nil, function(code, value, _, stderr)
     if code ~= 0 or not value then feedback('Cannot list notes: ' .. vim.trim(stderr)); return end
     value = normalize(value)
     value.worktree = value.worktree or root
-    M.state.count = #(value.drafts or {})
-    M.state.recipient = value.recipient
-    M.state.at = vim.uv.now()
-    M.render(value)
+    if #(value.pending or {}) > 0 then M.open_pending(value, root); return end
+    M.open_sheet(value, root, nil)
   end)
 end
 
@@ -885,7 +1293,7 @@ function M.setup()
     { desc = 'Add review note' })
   vim.keymap.set('n', '<leader>nn', M.list, { desc = 'Review notes' })
   vim.keymap.set('n', '<leader>nS', M.send_selected, { desc = 'Send selected review notes' })
-  vim.api.nvim_create_autocmd('VimResized', { callback = function() if M.form then M.relayout() end end })
+  vim.api.nvim_create_autocmd('VimResized', { callback = function() M.relayout() end })
 end
 
 return M
