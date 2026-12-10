@@ -53,7 +53,7 @@ local function unavailable_reason(state)
       :format(short_target(assigned), ignored.event or 'agent', (ignored.session or ''):sub(1, 8),
         ignored.reason or 'not captured')
   elseif assigned then
-    return ('Assigned %s, but no turn has been captured yet. A hook may not have fired for that exact session.')
+    return ('Assigned %s, but no turn has been captured yet. Last Turn starts with the next prompt after assignment; earlier work is not retroactive.')
       :format(short_target(assigned))
   elseif ignored then
     return ('No agent is assigned to this worktree. The latest %s event from %s was ignored (%s).')
