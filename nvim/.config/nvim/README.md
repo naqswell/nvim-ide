@@ -238,7 +238,11 @@ result. **Files** jumps to a changed file's patch section; **Note** drafts an
 editor note against the saved patch lines (the iteration is retained); **History**
 lists retained iterations. A following iteration appears as **New changes** and does
 not replace the open review. On the phone the patch uses the full-width Changes
-area and large More/toolbar controls.
+area and large More/toolbar controls. If no turn exists, Last Turn explains
+whether this worktree has no assignment or whether the latest hook came from a
+different session. `pln agent --bind HOST SESSION` assigns an exact OpenCode
+session without the native connected-session list; feedback delivery still
+depends on that host being a supported Inbox recipient.
 
 Snapshots use a throwaway Git index and are stored as self-contained patches
 outside the repository. The real index, HEAD, branch, refs and worktree files

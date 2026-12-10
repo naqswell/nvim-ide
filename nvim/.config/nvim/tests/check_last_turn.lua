@@ -104,6 +104,34 @@ local ok, err = pcall(function()
   wait('return TesseraLastTurn.open_info()~=nil and TesseraLastTurn.open_info().mobile==true')
   lua('TesseraLastTurn.close()')
   wait("return AgentLayout.state().kind=='editor'")
+
+  local function diagnostic_state(assigned, ignored)
+    vim.fn.writefile({ vim.json.encode({ version = 1, worktree = root,
+      assigned = assigned or vim.NIL, current = vim.NIL, latest = vim.NIL,
+      iterations = {}, count = 0, last_ignored = ignored or vim.NIL }) }, state_file)
+  end
+  diagnostic_state(vim.NIL, { event = 'prompt', session = 'ses_missing',
+    assigned = vim.NIL, reason = 'not-assigned', at = 1 })
+  lua('TesseraLastTurn.open_latest()')
+  wait('return require("review_welcome").state~=nil')
+  local diagnostic = lua([[return table.concat(vim.api.nvim_buf_get_lines(
+    require('review_welcome').state.body_buf,0,-1,false), '\n')]])
+  assert(diagnostic:find('No agent is assigned', 1, true), diagnostic)
+  assert(diagnostic:find('ses_miss', 1, true), diagnostic)
+  lua('require("review_welcome").close()')
+  wait('return require("review_welcome").state==nil')
+
+  diagnostic_state({ host = 'codex', session = '12345678-session' },
+    { event = 'idle', session = 'ses_other', assigned = { host = 'codex', session = '12345678-session' },
+      reason = 'session-mismatch', at = 2 })
+  lua('TesseraLastTurn.open_latest()')
+  wait('return require("review_welcome").state~=nil')
+  diagnostic = lua([[return table.concat(vim.api.nvim_buf_get_lines(
+    require('review_welcome').state.body_buf,0,-1,false), '\n')]])
+  assert(diagnostic:find('Assigned codex 12345678', 1, true), diagnostic)
+  assert(diagnostic:find('session-mismatch', 1, true), diagnostic)
+  lua('require("review_welcome").close()')
+  wait('return require("review_welcome").state==nil')
 end)
 pcall(rpc, 'nvim_command', 'qa!')
 vim.fn.jobwait({ child }, 3000)

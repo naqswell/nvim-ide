@@ -32,11 +32,35 @@ end
 
 local function normalize_state(value)
   value.assigned = nilable(value.assigned)
+  value.last_ignored = nilable(value.last_ignored)
+  if type(value.last_ignored) == 'table' then value.last_ignored.assigned = nilable(value.last_ignored.assigned) end
   value.current = normalize_turn(nilable(value.current))
   value.latest = normalize_turn(nilable(value.latest))
   if value.iterations == vim.NIL then value.iterations = {} end
   for index, turn in ipairs(value.iterations or {}) do value.iterations[index] = normalize_turn(turn) end
   return value
+end
+
+local function short_target(target)
+  if type(target) ~= 'table' then return 'agent' end
+  return (target.host or 'agent') .. ' ' .. ((target.session or ''):sub(1, 8))
+end
+
+local function unavailable_reason(state)
+  local assigned, ignored = state.assigned, state.last_ignored
+  if assigned and ignored then
+    return ('Assigned %s, but the latest %s event from %s was ignored (%s).')
+      :format(short_target(assigned), ignored.event or 'agent', (ignored.session or ''):sub(1, 8),
+        ignored.reason or 'not captured')
+  elseif assigned then
+    return ('Assigned %s, but no turn has been captured yet. A hook may not have fired for that exact session.')
+      :format(short_target(assigned))
+  elseif ignored then
+    return ('No agent is assigned to this worktree. The latest %s event from %s was ignored (%s).')
+      :format(ignored.event or 'agent', (ignored.session or ''):sub(1, 8),
+        ignored.reason or 'not-assigned')
+  end
+  return 'No agent turn has been captured for this worktree yet. Assign a session with :ReviewAgent or pln agent --bind.'
 end
 
 local function run(args, root, callback)
@@ -108,11 +132,23 @@ local function prefix(turn)
   local session = (turn.session or ''):sub(1, 8)
   local status = turn.status or 'unknown'
   local files = #(turn.files or {})
-  return {
+  local lines = {
     (' Last Turn · %s · %s %s · %d file(s) · boundary %s '):format(
       status, harness, session, files, turn.boundary or 'unverified'),
-    '',
   }
+  local ignored = M.state.last_ignored
+  if ignored then
+    local assigned = M.state.assigned
+    lines[#lines + 1] = assigned
+      and (' Warning: latest %s from %s was ignored (%s); assigned to %s.')
+        :format(ignored.event or 'agent', (ignored.session or ''):sub(1, 8),
+          ignored.reason or 'not captured', short_target(assigned))
+      or (' Warning: no agent is assigned; latest %s from %s was ignored (%s).')
+        :format(ignored.event or 'agent', (ignored.session or ''):sub(1, 8),
+          ignored.reason or 'not-assigned')
+  end
+  lines[#lines + 1] = ''
+  return lines
 end
 
 local function contents(turn)
@@ -450,7 +486,7 @@ function M.open_latest()
     if not turn then
       require('review_welcome').explain(root, {
         comparison = 'Last Turn',
-        reason = 'No agent turn has been captured for this worktree yet.',
+        reason = unavailable_reason(state),
         primary_label = 'Uncommitted',
         primary = function()
           require('browser_review').open(root, { 'uncommitted' }, feedback)
